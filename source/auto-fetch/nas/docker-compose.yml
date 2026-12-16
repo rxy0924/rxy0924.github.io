@@ -1,0 +1,21 @@
+services:
+  shigu-sync:
+    build: .
+    container_name: shigu-sync
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/browser_profile:/app/browser_profile
+      - ./data/exports:/app/exports
+      - ./data/sync_log.txt:/app/sync_log.txt
+    # 仅首次登录（docker compose run --rm shigu-sync login）时需要映射 VNC 端口
+    ports:
+      - "6080:6080"
+    command: ["daemon"]

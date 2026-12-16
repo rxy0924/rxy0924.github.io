@@ -353,24 +353,27 @@
         </label>
       </div>
       <div class="row2">
+        <label>事故发生时间
+          <input type="datetime-local" id="fOccur">
+        </label>
         <label>事故提报时间
           <input type="datetime-local" id="fReport">
         </label>
+      </div>
+      <div class="row2">
         <label>事故暂定调查时间
           <input type="datetime-local" id="fPlan">
+        </label>
+        <label>事故调查截止日期（手动填写）
+          <input type="date" id="fDeadline">
         </label>
       </div>
       <label>事故调查小组成员
         <input type="text" id="fMembers" maxlength="200" placeholder="多个成员用顿号或逗号分隔" autocomplete="off">
       </label>
-      <div class="row2">
-        <label>事故调查截止日期（手动填写）
-          <input type="date" id="fDeadline">
-        </label>
-        <label>事故调查结束时间
-          <input type="datetime-local" id="fEnd">
-        </label>
-      </div>
+      <label>事故调查结束时间
+        <input type="datetime-local" id="fEnd">
+      </label>
       <p class="hint" id="deadlineHint">时限规则：未遂事故、五级事故 10 个工作日；四级事故 20 个工作日；三级及以上事故 30 个工作日。</p>
       <p class="hint">结束时间留空表示尚在调查中，结案后再补充即可。</p>
       <div class="sheet-actions">
@@ -410,7 +413,7 @@
   var $ = function(id){ return document.getElementById(id); };
   var listEl = $('list'), searchEl = $('search');
   var overlay = $('overlay'), sheetTitle = $('sheetTitle');
-  var fTitle = $('fTitle'), fReport = $('fReport'), fPlan = $('fPlan'), fMembers = $('fMembers'), fEnd = $('fEnd');
+  var fTitle = $('fTitle'), fOccur = $('fOccur'), fReport = $('fReport'), fPlan = $('fPlan'), fMembers = $('fMembers'), fEnd = $('fEnd');
   var fLevel = $('fLevel'), fReporter = $('fReporter'), fDeadline = $('fDeadline'), deadlineHint = $('deadlineHint');
   var delBtn = $('deleteBtn');
   var syncPill = $('syncPill'), syncText = $('syncText');
@@ -474,7 +477,7 @@
   }
   function dueState(r){
     // 返回 null（已完成/无截止日）或 {days, cls, label}
-    if(r.endTime || !r.deadline) return null;
+    if(isDone(r) || !r.deadline) return null;
     var d = daysLeft(r.deadline);
     if(d === null) return null;
     if(d < 0) return {days: d, cls: 'over', label: '已超期 ' + (-d) + ' 天'};
@@ -711,12 +714,13 @@
   }
 
   /* ===== 渲染 ===== */
-  function isDone(r){ return !!r.endTime; }
+  /* 已结束 = 填了调查结束时间，或历史导入记录在原表中已关闭（closed） */
+  function isDone(r){ return !!r.endTime || !!r.closed; }
 
   function deadlineHTML(r){
     if(!r.deadline) return '<span class="muted">未填写</span>';
     var dl = esc(String(r.deadline).slice(0, 10));
-    if(r.endTime) return dl;
+    if(isDone(r)) return dl;
     var d = daysLeft(r.deadline);
     var extra = '';
     if(d !== null){
@@ -750,12 +754,13 @@
         '<div class="fields">' +
           '<div class="field"><span class="k">事故提报人</span><span class="v">' + reporter + '</span></div>' +
           '<div class="field"><span class="k">事故分级</span><span class="v">' + levelText + '</span></div>' +
+          '<div class="field"><span class="k">事故发生时间</span><span class="v">' + fmtTime(r.occurredAt) + '</span></div>' +
           '<div class="field"><span class="k">事故提报时间</span><span class="v">' + fmtTime(r.reportTime) + '</span></div>' +
           '<div class="field"><span class="k">事故暂定调查时间</span><span class="v">' + fmtTime(r.plannedTime) + '</span></div>' +
-          '<div class="field span2"><span class="k">事故调查小组成员</span><span class="v">' + members + '</span></div>' +
           '<div class="field"><span class="k">事故调查截止日期</span><span class="v">' + deadlineHTML(r) + '</span></div>' +
+          '<div class="field span2"><span class="k">事故调查小组成员</span><span class="v">' + members + '</span></div>' +
           '<div class="field"><span class="k">事故调查结束时间</span><span class="v">' +
-            (done ? fmtTime(r.endTime) : '<span class="muted">尚未结束</span>') + '</span></div>' +
+            (r.endTime ? fmtTime(r.endTime) : (r.closed ? '<span class="muted">已关闭</span>' : '<span class="muted">尚未结束</span>')) + '</span></div>' +
         '</div>' +
       '</article>';
   }
@@ -764,7 +769,7 @@
     var items = [];
     for(var i = 0; i < alive.length; i++){
       var r = alive[i];
-      if(r.endTime || !r.deadline) continue;
+      if(isDone(r) || !r.deadline) continue;
       var d = daysLeft(r.deadline);
       if(d !== null && d <= 3) items.push({r: r, d: d});
     }
@@ -844,6 +849,7 @@
     editingId = rec ? rec.id : null;
     sheetTitle.textContent = rec ? '编辑事故记录' : '新增事故';
     fTitle.value = rec ? (rec.title || '') : '';
+    fOccur.value = rec ? String(rec.occurredAt || '').slice(0, 16) : '';
     fReport.value = rec ? String(rec.reportTime || '').slice(0, 16) : toLocalInput(new Date());
     fPlan.value = rec ? String(rec.plannedTime || '').slice(0, 16) : '';
     fMembers.value = rec ? (rec.members || '') : '';
@@ -910,6 +916,7 @@
     rec.title = title;
     rec.level = fLevel.value || '';
     rec.reporter = fReporter.value.trim();
+    rec.occurredAt = fOccur.value || '';
     rec.reportTime = report;
     rec.plannedTime = fPlan.value || '';
     rec.members = fMembers.value.trim();
@@ -981,10 +988,11 @@
   $('exportBtn').addEventListener('click', function(){
     var alive = records.filter(function(r){ return !r.deleted; })
       .sort(function(a, b){ return (b.createdAt || 0) - (a.createdAt || 0); });
-    var lines = ['"事故标题","事故分级","事故提报人","事故提报时间","事故暂定调查时间","事故调查小组成员","事故调查截止日期","事故调查结束时间"'];
+    var lines = ['"事故标题","事故分级","事故提报人","事故发生时间","事故提报时间","事故暂定调查时间","事故调查小组成员","事故调查截止日期","事故调查结束时间"'];
     alive.forEach(function(r){
       lines.push([
         csvCell(r.title), csvCell(r.level || ''), csvCell(r.reporter || ''),
+        csvCell(String(r.occurredAt || '').replace('T', ' ')),
         csvCell(String(r.reportTime || '').replace('T', ' ')),
         csvCell(String(r.plannedTime || '').replace('T', ' ')), csvCell(r.members || ''),
         csvCell(String(r.deadline || '').slice(0, 10)),

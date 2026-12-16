@@ -11,4 +11,6 @@
 
 抓取规则：按草稿、上报中、调查中、审批中、已结束 5 类状态分别查询，在“单元/主项”列筛选 DIBK，标题末尾追加“公司范围事故ID”。
 
+> 部署提示：`nas/` 的 Dockerfile 与 `windows/` 的批处理均按同目录调用 `fetch_incidents.py`。部署前先将 `source/auto-fetch/fetch_incidents.py` 复制到对应目录（NAS 可执行 `cp ../fetch_incidents.py .`）。
+
 部署前请根据 `.env.example` 创建自己的 `.env`，不要将真实账号密码提交到仓库。

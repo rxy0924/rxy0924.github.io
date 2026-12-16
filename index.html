@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#ffffff">
+<title>事故调查清单</title>
+<style>
+  :root{
+    --bg:#f2f5f9;
+    --card:#ffffff;
+    --text:#0f172a;
+    --sub:#64748b;
+    --line:#e5eaf2;
+    --accent:#2563eb;
+    --accent-ink:#ffffff;
+    --accent-soft:#e8efff;
+    --ongoing-bg:#fff4e0;
+    --ongoing-ink:#b45309;
+    --done-bg:#e3f6ea;
+    --done-ink:#0f7b3f;
+    --danger:#dc2626;
+    --shadow:0 1px 2px rgba(15,23,42,.05),0 6px 18px -8px rgba(15,23,42,.10);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html{-webkit-text-size-adjust:100%;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC","Helvetica Neue",Arial,sans-serif;
+    font-size:15px;
+    line-height:1.5;
+    min-height:100vh;
+  }
+  button,input{font-family:inherit;}
+
+  /* ===== 顶部栏 ===== */
+  .topbar{
+    position:sticky;top:0;z-index:20;
+    background:rgba(255,255,255,.92);
+    -webkit-backdrop-filter:blur(12px);
+    backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--line);
+  }
+  .topbar-inner{
+    max-width:1080px;margin:0 auto;
+    padding:12px 16px;
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+  }
+  .brand{display:flex;align-items:center;gap:10px;min-width:0;}
+  .brand-mark{
+    width:36px;height:36px;flex:none;border-radius:10px;
+    background:linear-gradient(140deg,#3b82f6,#1d4ed8);
+    color:#fff;display:flex;align-items:center;justify-content:center;
+    box-shadow:0 4px 10px -3px rgba(37,99,235,.5);
+  }
+  .brand-mark svg{width:20px;height:20px;display:block;}
+  .brand h1{font-size:17px;font-weight:700;margin:0;line-height:1.25;white-space:nowrap;}
+  .brand p{font-size:11px;color:var(--sub);margin:1px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+  .sync-pill{
+    flex:none;display:inline-flex;align-items:center;gap:6px;
+    border:1px solid var(--line);background:#fff;
+    padding:6px 10px;border-radius:999px;
+    font-size:12px;color:var(--sub);cursor:pointer;
+    max-width:52vw;
+  }
+  .sync-pill .dot{width:7px;height:7px;border-radius:50%;background:#94a3b8;flex:none;}
+  .sync-pill[data-state="synced"] .dot{background:#22c55e;}
+  .sync-pill[data-state="saving"] .dot{background:#3b82f6;animation:pulse 1s infinite;}
+  .sync-pill[data-state="connecting"] .dot{background:#94a3b8;animation:pulse 1s infinite;}
+  .sync-pill[data-state="offline"] .dot{background:#f59e0b;}
+  .sync-pill[data-state="offline"]{color:var(--ongoing-ink);border-color:#fde3b8;background:#fffaf1;}
+  .sync-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.25;}}
+
+  /* ===== 主体 ===== */
+  main{max-width:1080px;margin:0 auto;padding:16px 16px 40px;}
+
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}
+  .stat{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:12px 14px;box-shadow:var(--shadow);
+  }
+  .stat b{display:block;font-size:24px;font-weight:700;line-height:1.2;letter-spacing:-.5px;}
+  .stat span{display:block;font-size:12px;color:var(--sub);margin-top:2px;}
+  .stat.s-ongoing b{color:var(--ongoing-ink);}
+  .stat.s-done b{color:var(--done-ink);}
+
+  .toolbar{display:flex;gap:10px;margin-bottom:14px;align-items:center;}
+  .search-wrap{position:relative;flex:1;min-width:0;}
+  .search-wrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:#94a3b8;pointer-events:none;}
+  #search{
+    width:100%;height:44px;border:1px solid var(--line);border-radius:12px;
+    background:#fff;padding:0 12px 0 36px;font-size:15px;color:var(--text);
+    outline:none;appearance:none;-webkit-appearance:none;
+  }
+  #search:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+  .btn-primary{
+    height:44px;flex:none;border:none;border-radius:12px;padding:0 16px;
+    background:var(--accent);color:var(--accent-ink);font-size:15px;font-weight:600;
+    cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+    box-shadow:0 6px 14px -6px rgba(37,99,235,.55);
+    transition:transform .08s ease,filter .15s ease;
+  }
+  .btn-primary:active{transform:scale(.97);}
+  .btn-primary svg{width:16px;height:16px;}
+
+  /* ===== 清单卡片 ===== */
+  .list{display:grid;grid-template-columns:1fr;gap:12px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:14px 16px 15px;box-shadow:var(--shadow);
+    cursor:pointer;transition:box-shadow .15s ease,border-color .15s ease;
+  }
+  .card:hover{border-color:#c7d6f5;}
+  .card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .tag{
+    display:inline-flex;align-items:center;gap:5px;
+    font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;line-height:1.4;
+  }
+  .tag::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;}
+  .tag-ongoing{background:var(--ongoing-bg);color:var(--ongoing-ink);}
+  .tag-done{background:var(--done-bg);color:var(--done-ink);}
+  .edit-link{
+    border:none;background:transparent;color:var(--accent);font-size:13px;font-weight:600;
+    padding:6px 8px;border-radius:8px;cursor:pointer;
+  }
+  .edit-link:active{background:var(--accent-soft);}
+  .card-title{
+    font-size:17px;font-weight:700;line-height:1.45;margin:6px 0 10px;
+    word-break:break-word;overflow-wrap:anywhere;
+  }
+  .card.is-done .card-title{color:#334155;}
+  .fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;}
+  .field{min-width:0;}
+  .field.span2{grid-column:1/-1;}
+  .field .k{display:block;font-size:12px;color:var(--sub);margin-bottom:2px;}
+  .field .v{display:block;font-size:14px;font-weight:500;color:var(--text);word-break:break-word;overflow-wrap:anywhere;}
+  .muted{color:#94a3b8;font-weight:400;}
+
+  /* 空状态 */
+  .empty{
+    grid-column:1/-1;text-align:center;padding:48px 16px;
+    background:#fff;border:1.5px dashed #cbd5e1;border-radius:16px;color:var(--sub);
+  }
+  .empty svg{width:44px;height:44px;color:#94a3b8;margin-bottom:8px;}
+  .empty b{display:block;font-size:15px;color:#334155;margin-bottom:4px;}
+  .empty span{font-size:13px;}
+
+  /* ===== 底部 ===== */
+  .foot{
+    margin-top:22px;text-align:center;font-size:12px;color:#94a3b8;line-height:1.8;
+  }
+  .link-btn{
+    border:none;background:none;color:var(--accent);font-size:12px;cursor:pointer;
+    padding:4px 6px;text-decoration:underline;text-underline-offset:3px;
+  }
+
+  /* ===== 弹层 ===== */
+  .overlay{
+    position:fixed;inset:0;z-index:50;background:rgba(15,23,42,.45);
+    display:flex;align-items:flex-end;justify-content:center;
+    opacity:0;visibility:hidden;transition:opacity .18s ease,visibility .18s ease;
+  }
+  .overlay.open{opacity:1;visibility:visible;}
+  .sheet{
+    width:100%;max-width:540px;max-height:92vh;overflow-y:auto;
+    background:#fff;border-radius:22px 22px 0 0;
+    padding:18px 18px calc(18px + env(safe-area-inset-bottom));
+    transform:translateY(24px);transition:transform .2s ease;
+    box-shadow:0 -10px 40px rgba(15,23,42,.2);
+  }
+  .overlay.open .sheet{transform:translateY(0);}
+  @media (min-width:640px){
+    .overlay{align-items:center;}
+    .sheet{border-radius:22px;padding-bottom:18px;margin:16px;}
+  }
+  .sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+  .sheet-head h3{font-size:17px;font-weight:700;margin:0;}
+  .close-btn{
+    width:32px;height:32px;border:none;border-radius:50%;background:#f1f5f9;
+    color:#475569;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  }
+  .form label{display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:12px;}
+  .form .req{color:var(--danger);margin-left:2px;}
+  .form input[type="text"],
+  .form input[type="datetime-local"]{
+    display:block;width:100%;height:46px;margin-top:6px;
+    border:1px solid #d6dfec;border-radius:12px;background:#fbfcfe;
+    padding:0 12px;font-size:16px;color:var(--text);outline:none;
+    appearance:none;-webkit-appearance:none;
+  }
+  .form input:focus{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+  .form input::placeholder{color:#a3b2c6;}
+  .form .row2{display:grid;grid-template-columns:1fr;gap:0 10px;}
+  @media (min-width:540px){ .form .row2{grid-template-columns:1fr 1fr;} }
+  .form label{min-width:0;}
+  .form input{min-width:0;width:100%;}
+  .form .hint{font-size:12px;color:var(--sub);margin:-4px 0 14px;}
+  .sheet-actions{display:flex;align-items:center;gap:10px;margin-top:4px;}
+  .sheet-actions .spacer{flex:1;}
+  .btn-ghost{
+    height:44px;padding:0 16px;border-radius:12px;border:none;background:#f1f5f9;
+    color:#334155;font-size:15px;font-weight:600;cursor:pointer;
+  }
+  .btn-ghost.danger{background:transparent;color:var(--danger);padding:0 8px;}
+  .sheet-actions .btn-primary{height:44px;}
+  body.modal-open{overflow:hidden;}
+
+  @media (min-width:820px){
+    .list{grid-template-columns:1fr 1fr;}
+    .brand h1{font-size:19px;}
+    main{padding-top:22px;}
+  }
+  @media (max-width:380px){
+    .form .row2{grid-template-columns:1fr;}
+    .sync-pill{max-width:46vw;}
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== 顶部栏 ===== -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6a1 1 0 0 1 1 1v1h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2V4a1 1 0 0 1 1-1z"/><path d="M9 12h6M9 16h4"/></svg>
+      </div>
+      <div>
+        <h1>事故调查清单</h1>
+        <p>提报 · 调查排期 · 小组成员 · 结束跟踪</p>
+      </div>
+    </div>
+    <button class="sync-pill" id="syncPill" type="button" title="点击立即刷新" data-state="connecting">
+      <span class="dot"></span><span id="syncText">连接中…</span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <!-- ===== 统计 ===== -->
+  <section class="stats" aria-label="统计">
+    <div class="stat"><b id="statTotal">0</b><span>全部事故</span></div>
+    <div class="stat s-ongoing"><b id="statOngoing">0</b><span>调查中</span></div>
+    <div class="stat s-done"><b id="statDone">0</b><span>已结束</span></div>
+  </section>
+
+  <!-- ===== 工具栏 ===== -->
+  <section class="toolbar">
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input id="search" type="text" placeholder="搜索事故标题 / 小组成员" autocomplete="off" enterkeyhint="search">
+    </div>
+    <button class="btn-primary" id="addBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <span>新增事故</span>
+    </button>
+  </section>
+
+  <!-- ===== 清单列表 ===== -->
+  <section class="list" id="list" aria-live="polite"></section>
+
+  <div class="foot">
+    <div>打开本页的所有人均可查看和编辑，修改后自动同步给每个人。</div>
+    <div><button class="link-btn" id="exportBtn" type="button">导出 CSV 备份</button></div>
+  </div>
+</main>
+
+<!-- ===== 新增 / 编辑 弹层 ===== -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3 id="sheetTitle">新增事故</h3>
+      <button class="close-btn" id="closeBtn" type="button" aria-label="关闭">✕</button>
+    </div>
+    <form class="form" id="form" novalidate>
+      <label>事故标题<span class="req">*</span>
+        <input type="text" id="fTitle" maxlength="120" placeholder="例如：3# 线设备夹伤事故" autocomplete="off">
+      </label>
+      <div class="row2">
+        <label>事故提报时间
+          <input type="datetime-local" id="fReport">
+        </label>
+        <label>事故暂定调查时间
+          <input type="datetime-local" id="fPlan">
+        </label>
+      </div>
+      <label>事故调查小组成员
+        <input type="text" id="fMembers" maxlength="200" placeholder="多个成员用顿号或逗号分隔" autocomplete="off">
+      </label>
+      <label>事故调查结束时间
+        <input type="datetime-local" id="fEnd">
+      </label>
+      <p class="hint">结束时间留空表示尚在调查中，结案后再补充即可。</p>
+      <div class="sheet-actions">
+        <button type="button" class="btn-ghost danger" id="deleteBtn" style="display:none;">删除记录</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn-ghost" id="cancelBtn">取消</button>
+        <button type="submit" class="btn-primary" id="saveBtn">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ===== 配置：共享数据存在 textdb.online 的公开文本库中 ===== */
+  var STORE_KEY = 'shigu-qingdan-5410f7f160b0d6eae33e';
+  var API_UPDATE = 'https://textdb.online/update';
+  var API_READ = 'https://textdb.online/' + STORE_KEY;
+  var CACHE_KEY = 'incident_checklist_cache_v1';
+  var PENDING_KEY = 'incident_checklist_pending_v1';
+  var POLL_MS = 8000;
+
+  /* ===== 状态 ===== */
+  var records = [];                 // 全部记录（含已删除墓碑）
+  var pending = {};                 // 待同步的本地修改 id 集合（对象当集合用）
+  var lastSyncAt = null;
+  var editingId = null;
+  var pushBusy = false;
+  var pushAgain = false;
+  var pulling = false;
+
+  /* ===== DOM ===== */
+  var $ = function(id){ return document.getElementById(id); };
+  var listEl = $('list'), searchEl = $('search');
+  var overlay = $('overlay'), sheetTitle = $('sheetTitle');
+  var fTitle = $('fTitle'), fReport = $('fReport'), fPlan = $('fPlan'), fMembers = $('fMembers'), fEnd = $('fEnd');
+  var delBtn = $('deleteBtn');
+  var syncPill = $('syncPill'), syncText = $('syncText');
+
+  /* ===== 小工具 ===== */
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function pad(n){ return n < 10 ? '0' + n : '' + n; }
+  function toLocalInput(d){
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function fmtDate(d){
+    if(!d) return '<span class="muted">—</span>';
+    return esc(d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()));
+  }
+  function fmtTime(v){
+    if(!v) return '<span class="muted">—</span>';
+    return esc(String(v).replace('T', ' ').slice(0, 16));
+  }
+  function hhmmss(d){ return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+  function genId(){ return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+  function lsGet(k){
+    try { return localStorage.getItem(k); } catch(e){ return null; }
+  }
+  function lsSet(k, v){
+    try { localStorage.setItem(k, v); } catch(e){ /* 本机存储不可用时忽略，云端仍可用 */ }
+  }
+
+  function readCache(){
+    try {
+      var raw = lsGet(CACHE_KEY);
+      if(!raw) return [];
+      var d = JSON.parse(raw);
+      if(d && Array.isArray(d.records)) return d.records;
+    } catch(e){}
+    return [];
+  }
+  function writeCache(){ lsSet(CACHE_KEY, JSON.stringify({records: records})); }
+  function readPending(){
+    try {
+      var a = JSON.parse(lsGet(PENDING_KEY) || '[]');
+      if(Array.isArray(a)) a.forEach(function(id){ pending[id] = 1; });
+    } catch(e){}
+  }
+  function writePending(){ lsSet(PENDING_KEY, JSON.stringify(Object.keys(pending))); }
+  function pendingCount(){ return Object.keys(pending).length; }
+
+  /* ===== 数据合并：按记录 updatedAt 取新 ===== */
+  function mergeRecords(a, b){
+    var map = {}, i, r;
+    a = a || []; b = b || [];
+    for(i = 0; i < a.length; i++){ if(a[i] && a[i].id) map[a[i].id] = a[i]; }
+    for(i = 0; i < b.length; i++){
+      r = b[i];
+      if(!r || !r.id) continue;
+      if(!map[r.id] || (r.updatedAt || 0) > (map[r.id].updatedAt || 0)) map[r.id] = r;
+    }
+    var out = [];
+    for(var k in map){ if(Object.prototype.hasOwnProperty.call(map, k)) out.push(map[k]); }
+    out.sort(function(x, y){ return (x.createdAt || 0) - (y.createdAt || 0); });
+    return out;
+  }
+
+  function pruneTombstones(list){
+    if(!Array.isArray(list)) return list;
+    var cutoff = Date.now() - 1000 * 60 * 60 * 24 * 90; // 90 天前的删除记录不再保留
+    return list.filter(function(r){ return !(r.deleted && (r.updatedAt || 0) < cutoff); });
+  }
+
+  /* ===== 云端读写 ===== */
+  function fetchRemote(){
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 8000) : null;
+    return fetch(API_READ + '?_=' + Date.now(), ctrl ? {cache:'no-store', signal: ctrl.signal} : {cache:'no-store'})
+      .then(function(res){
+        if(!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .then(function(txt){
+        txt = (txt || '').trim();
+        if(!txt) return [];
+        var data = JSON.parse(txt);
+        if(Array.isArray(data)) return data;
+        if(data && Array.isArray(data.records)) return data.records;
+        return [];
+      })
+      .then(function(r){ if(timer) clearTimeout(timer); return r; },
+            function(e){ if(timer) clearTimeout(timer); throw e; });
+  }
+
+  function postRemote(list){
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 12000) : null;
+    var body = new URLSearchParams();
+    body.set('key', STORE_KEY);
+    body.set('value', JSON.stringify({v: 1, records: list}));
+    return fetch(API_UPDATE, ctrl ? {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'},
+        body: body.toString(),
+        signal: ctrl.signal
+      } : {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'},
+        body: body.toString()
+      })
+      .then(function(res){
+        if(!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function(j){ if(timer) clearTimeout(timer); return !!(j && j.status === 1); },
+            function(e){ if(timer) clearTimeout(timer); throw e; });
+  }
+
+  /* ===== 同步状态展示 ===== */
+  function setSync(s){
+    syncPill.setAttribute('data-state', s);
+    if(s === 'synced') syncText.textContent = lastSyncAt ? ('已同步 ' + hhmmss(lastSyncAt)) : '已同步';
+    else if(s === 'saving') syncText.textContent = '同步中…';
+    else if(s === 'connecting') syncText.textContent = '连接中…';
+    else syncText.textContent = '离线 · 改动已存本机';
+  }
+
+  /* ===== 推送本地改动到云端（先拉最新再合并写回，避免覆盖别人） ===== */
+  function pushNow(){
+    if(pushBusy){ pushAgain = true; return; }
+    pushBusy = true;
+    var rounds = 0;
+
+    function next(){
+      if(!pendingCount() || rounds >= 5){
+        pushBusy = false;
+        if(pushAgain && pendingCount()){ pushAgain = false; setTimeout(pushNow, 600); }
+        return;
+      }
+      rounds++;
+      setSync('saving');
+
+      var ids = Object.keys(pending);
+      var snapshot = [];
+      for(var i = 0; i < ids.length; i++){
+        for(var j = 0; j < records.length; j++){
+          if(records[j].id === ids[i]){ snapshot.push(records[j]); break; }
+        }
+      }
+
+      fetchRemote().then(function(remote){
+        // 若云端同一记录已是更新的版本，则放弃本地这份旧改动
+        var truly = [];
+        snapshot.forEach(function(p){
+          var rr = null;
+          for(var k = 0; k < remote.length; k++){ if(remote[k].id === p.id){ rr = remote[k]; break; } }
+          if(rr && (rr.updatedAt || 0) > (p.updatedAt || 0)){ delete pending[p.id]; }
+          else truly.push(p);
+        });
+        writePending();
+        if(!truly.length){ next(); return; }
+
+        var merged = pruneTombstones(mergeRecords(remote, truly));
+        return postRemote(merged).then(function(ok){
+          if(!ok) throw new Error('写入失败');
+          truly.forEach(function(p){
+            var cur = null;
+            for(var k = 0; k < records.length; k++){ if(records[k].id === p.id){ cur = records[k]; break; } }
+            if(cur && cur.updatedAt === p.updatedAt){ delete pending[p.id]; } // 期间没被再次修改才清除
+          });
+          writePending();
+          records = mergeRecords(merged, records);
+          writeCache();
+          lastSyncAt = new Date();
+          render();
+          setSync(pendingCount() ? 'saving' : 'synced');
+          next();
+        });
+      }).catch(function(){
+        pushBusy = false;
+        setSync('offline');
+        setTimeout(function(){ if(pendingCount()) pushNow(); }, 5000);
+      });
+    }
+    next();
+  }
+
+  /* ===== 拉取云端最新数据 ===== */
+  function pull(){
+    if(pulling) return Promise.resolve();
+    pulling = true;
+    return fetchRemote().then(function(remote){
+      var alive = records.filter(function(r){ return !r.deleted; });
+      if(remote.length === 0 && alive.length > 0){
+        // 云端为空但本地有数据（首写未成功 / 云端过期被清）→ 把本地记录重新推上去
+        alive.forEach(function(r){ pending[r.id] = 1; });
+        writePending();
+        pulling = false;
+        pushNow();
+        return;
+      }
+      var nextRecords = mergeRecords(remote, records);
+      var changed = JSON.stringify(nextRecords) !== JSON.stringify(records);
+      records = nextRecords;
+      if(changed){ writeCache(); render(); }
+      lastSyncAt = new Date();
+      if(pendingCount()) pushNow();
+      else setSync('synced');
+      pulling = false;
+    }).catch(function(){
+      pulling = false;
+      if(!pendingCount()) setSync('offline');
+    });
+  }
+
+  /* ===== 渲染 ===== */
+  function isDone(r){ return !!r.endTime; }
+
+  function cardHTML(r){
+    var done = isDone(r);
+    var members = r.members ? esc(r.members) : '<span class="muted">未填写</span>';
+    return '' +
+      '<article class="card' + (done ? ' is-done' : '') + '" data-id="' + esc(r.id) + '" tabindex="0">' +
+        '<div class="card-top">' +
+          '<span class="tag ' + (done ? 'tag-done' : 'tag-ongoing') + '">' + (done ? '已结束' : '调查中') + '</span>' +
+          '<button class="edit-link" type="button" data-edit="' + esc(r.id) + '">编辑</button>' +
+        '</div>' +
+        '<h2 class="card-title">' + (r.title ? esc(r.title) : '<span class="muted">（未填写标题）</span>') + '</h2>' +
+        '<div class="fields">' +
+          '<div class="field"><span class="k">事故提报时间</span><span class="v">' + fmtTime(r.reportTime) + '</span></div>' +
+          '<div class="field"><span class="k">事故暂定调查时间</span><span class="v">' + fmtTime(r.plannedTime) + '</span></div>' +
+          '<div class="field span2"><span class="k">事故调查小组成员</span><span class="v">' + members + '</span></div>' +
+          '<div class="field"><span class="k">事故调查结束时间</span><span class="v">' +
+            (done ? fmtTime(r.endTime) : '<span class="muted">尚未结束</span>') + '</span></div>' +
+          '<div class="field"><span class="k">最近更新</span><span class="v">' + fmtDate(new Date(r.updatedAt || r.createdAt || Date.now())) + '</span></div>' +
+        '</div>' +
+      '</article>';
+  }
+
+  function render(){
+    var alive = records.filter(function(r){ return !r.deleted; });
+    var total = alive.length, done = 0;
+    alive.forEach(function(r){ if(isDone(r)) done++; });
+    $('statTotal').textContent = total;
+    $('statDone').textContent = done;
+    $('statOngoing').textContent = total - done;
+
+    var q = (searchEl.value || '').trim().toLowerCase();
+    var list = alive.filter(function(r){
+      if(!q) return true;
+      return ((r.title || '') + ' ' + (r.members || '')).toLowerCase().indexOf(q) !== -1;
+    }).sort(function(a, b){ return (b.createdAt || 0) - (a.createdAt || 0); });
+
+    if(!list.length){
+      if(!q){
+        listEl.innerHTML = '<div class="empty">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6a1 1 0 0 1 1 1v1h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2V4a1 1 0 0 1 1-1z"/><path d="M9 12h6M9 16h4"/></svg>' +
+          '<b>还没有事故记录</b><span>点击右上角「新增事故」录入第一条</span></div>';
+      } else {
+        listEl.innerHTML = '<div class="empty"><b>没有找到匹配的记录</b><span>换个关键词试试</span></div>';
+      }
+      return;
+    }
+    listEl.innerHTML = list.map(cardHTML).join('');
+  }
+
+  /* ===== 弹层：新增 / 编辑 ===== */
+  function openSheet(rec){
+    editingId = rec ? rec.id : null;
+    sheetTitle.textContent = rec ? '编辑事故记录' : '新增事故';
+    fTitle.value = rec ? (rec.title || '') : '';
+    fReport.value = rec ? String(rec.reportTime || '').slice(0, 16) : toLocalInput(new Date());
+    fPlan.value = rec ? String(rec.plannedTime || '').slice(0, 16) : '';
+    fMembers.value = rec ? (rec.members || '') : '';
+    fEnd.value = rec ? String(rec.endTime || '').slice(0, 16) : '';
+    delBtn.style.display = rec ? '' : 'none';
+    overlay.classList.add('open');
+    document.body.classList.add('modal-open');
+    setTimeout(function(){ try { fTitle.focus(); } catch(e){} }, 80);
+  }
+  function closeSheet(){
+    overlay.classList.remove('open');
+    document.body.classList.remove('modal-open');
+    editingId = null;
+  }
+
+  function findRecord(id){
+    for(var i = 0; i < records.length; i++){ if(records[i].id === id) return records[i]; }
+    return null;
+  }
+
+  function upsert(rec){
+    for(var i = 0; i < records.length; i++){
+      if(records[i].id === rec.id){ records[i] = rec; return; }
+    }
+    records.push(rec);
+  }
+
+  function commit(rec){
+    rec.updatedAt = Date.now();
+    upsert(rec);
+    pending[rec.id] = 1;
+    writePending();
+    writeCache();
+    render();
+    setSync('saving');
+    pushNow();
+  }
+
+  /* 表单提交 */
+  $('form').addEventListener('submit', function(e){
+    e.preventDefault();
+    var title = fTitle.value.trim();
+    if(!title){
+      fTitle.focus();
+      fTitle.style.borderColor = '#dc2626';
+      setTimeout(function(){ fTitle.style.borderColor = ''; }, 1500);
+      return;
+    }
+    var report = fReport.value || '';
+    var end = fEnd.value || '';
+    if(report && end && end < report){
+      if(!window.confirm('结束时间早于提报时间，仍要保存吗？')) return;
+    }
+    var now = Date.now();
+    var old = editingId ? findRecord(editingId) : null;
+    var rec = old ? Object.assign({}, old) : {id: genId(), createdAt: now};
+    rec.title = title;
+    rec.reportTime = report;
+    rec.plannedTime = fPlan.value || '';
+    rec.members = fMembers.value.trim();
+    rec.endTime = end;
+    rec.deleted = false;
+    closeSheet();
+    commit(rec);
+  });
+
+  delBtn.addEventListener('click', function(){
+    if(!editingId) return;
+    var rec = findRecord(editingId);
+    if(!rec) return;
+    if(!window.confirm('确定删除「' + (rec.title || '这条记录') + '」吗？删除后其他人也将看不到。')) return;
+    var copy = Object.assign({}, rec);
+    copy.deleted = true;
+    closeSheet();
+    commit(copy);
+  });
+
+  $('closeBtn').addEventListener('click', closeSheet);
+  $('cancelBtn').addEventListener('click', closeSheet);
+  overlay.addEventListener('click', function(e){ if(e.target === overlay) closeSheet(); });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && overlay.classList.contains('open')) closeSheet();
+  });
+
+  $('addBtn').addEventListener('click', function(){ openSheet(null); });
+
+  /* 列表点击 → 编辑 */
+  listEl.addEventListener('click', function(e){
+    var t = e.target;
+    var el = t && t.closest ? t.closest('[data-edit]') : null;
+    if(el){ openSheet(findRecord(el.getAttribute('data-edit'))); return; }
+    var card = t && t.closest ? t.closest('.card') : null;
+    if(card){ openSheet(findRecord(card.getAttribute('data-id'))); }
+  });
+  listEl.addEventListener('keydown', function(e){
+    if(e.key !== 'Enter' && e.key !== ' ') return;
+    var card = e.target && e.target.closest ? e.target.closest('.card') : null;
+    if(card){ e.preventDefault(); openSheet(findRecord(card.getAttribute('data-id'))); }
+  });
+
+  searchEl.addEventListener('input', render);
+
+  /* 同步胶囊：点击立即刷新 */
+  syncPill.addEventListener('click', function(){ pull(); });
+
+  /* ===== 导出 CSV ===== */
+  function csvCell(v){
+    v = String(v == null ? '' : v).replace(/"/g, '""');
+    return '"' + v + '"';
+  }
+  $('exportBtn').addEventListener('click', function(){
+    var alive = records.filter(function(r){ return !r.deleted; })
+      .sort(function(a, b){ return (b.createdAt || 0) - (a.createdAt || 0); });
+    var lines = ['"事故标题","事故提报时间","事故暂定调查时间","事故调查小组成员","事故调查结束时间"'];
+    alive.forEach(function(r){
+      lines.push([
+        csvCell(r.title), csvCell(String(r.reportTime || '').replace('T', ' ')),
+        csvCell(String(r.plannedTime || '').replace('T', ' ')), csvCell(r.members),
+        csvCell(String(r.endTime || '').replace('T', ' '))
+      ].join(','));
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv;charset=utf-8'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    var d = new Date();
+    a.download = '事故调查清单_' + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
+  });
+
+  /* ===== 启动 ===== */
+  readPending();
+  records = readCache();
+  render();
+  setSync('connecting');
+  pull();
+
+  setInterval(function(){
+    if(document.visibilityState === 'visible') pull();
+  }, POLL_MS);
+
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible') pull();
+  });
+  window.addEventListener('online', function(){ pull(); });
+})();
+</script>
+</body>
+</html>

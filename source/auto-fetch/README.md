@@ -10,6 +10,8 @@
 | `nas/` | NAS Docker 部署：容器内 openconnect 拨 VPN + Playwright 抓取 + 每30分钟调度 |
 | `windows/` | Windows 本地运行与计划任务脚本 |
 
+> 部署前请先把 `fetch_incidents.py` 复制到 `nas/` 或 `windows/` 目录（两者按同目录文件构建/调用）。NAS 示例：`cp source/auto-fetch/fetch_incidents.py source/auto-fetch/nas/`。
+
 ## NAS（Docker）部署
 
 见 `nas/README_NAS.md`。容器内常驻调度 `run_schedule.py` 默认每 30 分钟抓取一次（整点/半点对齐，可用 `SYNC_INTERVAL_MIN` 调整）。`SKIP_VPN=1` 时直连，不拨 VPN。

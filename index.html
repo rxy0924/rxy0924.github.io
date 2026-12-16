@@ -150,6 +150,45 @@
   .empty b{display:block;font-size:15px;color:#334155;margin-bottom:4px;}
   .empty span{font-size:13px;}
 
+  /* ===== 分级 / 到期标签 ===== */
+  .card-top .tags{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .tag-level{background:#eef2f8;color:#3b4a63;}
+  .tag-over{background:#fee2e2;color:#b91c1c;}
+  .tag-soon{background:#fff4e0;color:#b45309;}
+  .card.is-overdue{border-color:#fca5a5;box-shadow:0 1px 2px rgba(220,38,38,.06),0 8px 20px -10px rgba(220,38,38,.25);}
+  .card.is-soon{border-color:#fcd9a0;}
+  b.over{color:#dc2626;font-weight:600;}
+  b.soon{color:#b45309;font-weight:600;}
+
+  /* ===== 到期提醒面板 ===== */
+  .reminder{
+    background:#fff8f1;border:1px solid #fbd9b0;border-radius:16px;
+    padding:12px 14px;margin-bottom:14px;box-shadow:var(--shadow);
+  }
+  .reminder[hidden]{display:none;}
+  .reminder-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
+  .reminder-head b{font-size:14px;color:#9a3412;}
+  .rm-all{border:1px solid #fbd9b0;background:#fff;color:#9a3412;font-size:12px;font-weight:600;padding:6px 10px;border-radius:999px;cursor:pointer;}
+  .rm-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;}
+  .rm-item{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #f6e3cd;border-radius:12px;padding:10px 12px;}
+  .rm-main{flex:1;min-width:0;}
+  .rm-title{display:block;font-size:14px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .rm-meta{display:block;font-size:12px;color:var(--sub);margin-top:2px;}
+  .rm-state{flex:none;font-size:12px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap;}
+  .rm-item.over .rm-state{background:#fee2e2;color:#b91c1c;}
+  .rm-item.soon .rm-state{background:#fff4e0;color:#b45309;}
+  .rm-copy{flex:none;border:none;background:var(--accent);color:#fff;font-size:12px;font-weight:600;padding:7px 10px;border-radius:9px;cursor:pointer;}
+  .rm-copy:active{filter:brightness(.95);}
+
+  /* ===== 轻提示 ===== */
+  .toast{
+    position:fixed;left:50%;bottom:36px;transform:translate(-50%,10px);
+    background:rgba(15,23,42,.9);color:#fff;font-size:13px;padding:10px 16px;border-radius:999px;
+    opacity:0;visibility:hidden;transition:opacity .2s ease,transform .2s ease;z-index:80;
+    max-width:86vw;text-align:center;pointer-events:none;
+  }
+  .toast.show{opacity:1;visibility:visible;transform:translate(-50%,0);}
+
   /* ===== 底部 ===== */
   .foot{
     margin-top:22px;text-align:center;font-size:12px;color:#94a3b8;line-height:1.8;
@@ -187,13 +226,20 @@
   .form label{display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:12px;}
   .form .req{color:var(--danger);margin-left:2px;}
   .form input[type="text"],
-  .form input[type="datetime-local"]{
+  .form input[type="datetime-local"],
+  .form input[type="date"],
+  .form select{
     display:block;width:100%;height:46px;margin-top:6px;
     border:1px solid #d6dfec;border-radius:12px;background:#fbfcfe;
     padding:0 12px;font-size:16px;color:var(--text);outline:none;
     appearance:none;-webkit-appearance:none;
   }
-  .form input:focus{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+  .form select{
+    padding-right:34px;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364748b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 12px center;
+  }
+  .form input:focus,.form select:focus{border-color:var(--accent);background-color:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.12);}
   .form input::placeholder{color:#a3b2c6;}
   .form .row2{display:grid;grid-template-columns:1fr;gap:0 10px;}
   @media (min-width:540px){ .form .row2{grid-template-columns:1fr 1fr;} }
@@ -242,6 +288,15 @@
 </header>
 
 <main>
+  <!-- ===== 调查到期提醒 ===== -->
+  <section class="reminder" id="reminder" hidden aria-live="polite">
+    <div class="reminder-head">
+      <b id="reminderTitle">⏰ 调查到期提醒</b>
+      <button class="rm-all" id="copyAllRemind" type="button">复制全部</button>
+    </div>
+    <ul class="rm-list" id="reminderList"></ul>
+  </section>
+
   <!-- ===== 统计 ===== -->
   <section class="stats" aria-label="统计">
     <div class="stat"><b id="statTotal">0</b><span>全部事故</span></div>
@@ -253,7 +308,7 @@
   <section class="toolbar">
     <div class="search-wrap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-      <input id="search" type="text" placeholder="搜索事故标题 / 小组成员" autocomplete="off" enterkeyhint="search">
+      <input id="search" type="text" placeholder="搜索事故标题 / 提报人 / 成员" autocomplete="off" enterkeyhint="search">
     </div>
     <button class="btn-primary" id="addBtn" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -282,6 +337,22 @@
         <input type="text" id="fTitle" maxlength="120" placeholder="例如：3# 线设备夹伤事故" autocomplete="off">
       </label>
       <div class="row2">
+        <label>事故分级
+          <select id="fLevel">
+            <option value="">请选择事故分级</option>
+            <option value="未遂事故">未遂事故</option>
+            <option value="五级事故">五级事故</option>
+            <option value="四级事故">四级事故</option>
+            <option value="三级事故">三级事故</option>
+            <option value="二级事故">二级事故</option>
+            <option value="一级事故">一级事故</option>
+          </select>
+        </label>
+        <label>事故提报人
+          <input type="text" id="fReporter" maxlength="60" placeholder="提报人姓名" autocomplete="off">
+        </label>
+      </div>
+      <div class="row2">
         <label>事故提报时间
           <input type="datetime-local" id="fReport">
         </label>
@@ -292,9 +363,15 @@
       <label>事故调查小组成员
         <input type="text" id="fMembers" maxlength="200" placeholder="多个成员用顿号或逗号分隔" autocomplete="off">
       </label>
-      <label>事故调查结束时间
-        <input type="datetime-local" id="fEnd">
-      </label>
+      <div class="row2">
+        <label>事故调查截止日期（手动填写）
+          <input type="date" id="fDeadline">
+        </label>
+        <label>事故调查结束时间
+          <input type="datetime-local" id="fEnd">
+        </label>
+      </div>
+      <p class="hint" id="deadlineHint">时限规则：未遂事故、五级事故 10 个工作日；四级事故 20 个工作日；三级及以上事故 30 个工作日。</p>
       <p class="hint">结束时间留空表示尚在调查中，结案后再补充即可。</p>
       <div class="sheet-actions">
         <button type="button" class="btn-ghost danger" id="deleteBtn" style="display:none;">删除记录</button>
@@ -305,6 +382,8 @@
     </form>
   </div>
 </div>
+
+<div class="toast" id="toast" role="status"></div>
 
 <script>
 (function(){
@@ -332,8 +411,11 @@
   var listEl = $('list'), searchEl = $('search');
   var overlay = $('overlay'), sheetTitle = $('sheetTitle');
   var fTitle = $('fTitle'), fReport = $('fReport'), fPlan = $('fPlan'), fMembers = $('fMembers'), fEnd = $('fEnd');
+  var fLevel = $('fLevel'), fReporter = $('fReporter'), fDeadline = $('fDeadline'), deadlineHint = $('deadlineHint');
   var delBtn = $('deleteBtn');
   var syncPill = $('syncPill'), syncText = $('syncText');
+  var reminderEl = $('reminder'), reminderTitle = $('reminderTitle'), reminderList = $('reminderList'), copyAllBtn = $('copyAllRemind');
+  var toastEl = $('toast');
 
   /* ===== 小工具 ===== */
   function esc(s){
@@ -355,6 +437,88 @@
   }
   function hhmmss(d){ return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
   function genId(){ return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+  /* ===== 分级时限规则与到期计算 ===== */
+  /* 未遂/五级：10 个工作日；四级：20 个工作日；三级及以上：30 个工作日 */
+  function workdaysFor(level){
+    if(!level) return 0;
+    if(level === '未遂事故' || level === '五级事故') return 10;
+    if(level === '四级事故') return 20;
+    if(level === '三级事故' || level === '二级事故' || level === '一级事故') return 30;
+    return 0;
+  }
+  /* 从提报日次日起数 n 个工作日（仅跳过周六日，不扣法定节假日，仅供手动填写截止日期时参考） */
+  function addWorkdays(startStr, n){
+    if(!startStr || !n) return '';
+    var p = startStr.split('-');
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    if(isNaN(d.getTime())) return '';
+    var added = 0;
+    while(added < n){
+      d.setDate(d.getDate() + 1);
+      var w = d.getDay();
+      if(w !== 0 && w !== 6) added++;
+    }
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  /* 截止日期距今天的天数：>0 剩余，=0 今天到期，<0 已超期 */
+  function daysLeft(dateStr){
+    if(!dateStr) return null;
+    var p = String(dateStr).slice(0, 10).split('-');
+    if(p.length !== 3) return null;
+    var dl = new Date(+p[0], +p[1] - 1, +p[2]);
+    if(isNaN(dl.getTime())) return null;
+    var now = new Date();
+    var t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((dl - t0) / 86400000);
+  }
+  function dueState(r){
+    // 返回 null（已完成/无截止日）或 {days, cls, label}
+    if(r.endTime || !r.deadline) return null;
+    var d = daysLeft(r.deadline);
+    if(d === null) return null;
+    if(d < 0) return {days: d, cls: 'over', label: '已超期 ' + (-d) + ' 天'};
+    if(d === 0) return {days: 0, cls: 'soon', label: '今天到期'};
+    if(d <= 3) return {days: d, cls: 'soon', label: '剩 ' + d + ' 天'};
+    return {days: d, cls: '', label: '剩 ' + d + ' 天'};
+  }
+
+  var toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove('show'); }, 2600);
+  }
+  function copyText(txt){
+    function fallback(){
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, txt.length);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch(e){ ok = false; }
+      document.body.removeChild(ta);
+      toast(ok ? '已复制，可粘贴到微信群' : '复制失败，请手动长按选择文本');
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){ toast('已复制，可粘贴到微信群'); }, fallback);
+    } else {
+      fallback();
+    }
+  }
+  function remindText(r){
+    var who = r.reporter ? r.reporter : '事故提报人';
+    var lvl = r.level ? '（' + r.level + '）' : '';
+    var d = daysLeft(r.deadline);
+    var state = d === null ? '请尽快完成调查' : (d < 0 ? '已超期 ' + (-d) + ' 天' : (d === 0 ? '今天到期' : '距截止还有 ' + d + ' 天'));
+    return '【事故调查提醒】' + who + '：你提报的「' + (r.title || '') + '」' + lvl +
+      '事故调查截止日期为 ' + (r.deadline || '（未填写）') + '，' + state +
+      '，请尽快完成调查并更新《事故调查清单》中的「事故调查结束时间」。';
+  }
 
   function lsGet(k){
     try { return localStorage.getItem(k); } catch(e){ return null; }
@@ -549,25 +713,88 @@
   /* ===== 渲染 ===== */
   function isDone(r){ return !!r.endTime; }
 
+  function deadlineHTML(r){
+    if(!r.deadline) return '<span class="muted">未填写</span>';
+    var dl = esc(String(r.deadline).slice(0, 10));
+    if(r.endTime) return dl;
+    var d = daysLeft(r.deadline);
+    var extra = '';
+    if(d !== null){
+      if(d < 0) extra = ' <b class="over">已超期 ' + (-d) + ' 天</b>';
+      else if(d === 0) extra = ' <b class="soon">今天到期</b>';
+      else if(d <= 3) extra = ' <b class="soon">剩 ' + d + ' 天</b>';
+      else extra = ' <span class="muted">剩 ' + d + ' 天</span>';
+    }
+    return dl + extra;
+  }
+
   function cardHTML(r){
     var done = isDone(r);
+    var due = dueState(r);
+    var levelTag = r.level ? '<span class="tag tag-level">' + esc(r.level) + '</span>' : '';
+    var urgentTag = due && due.cls ? '<span class="tag ' + (due.cls === 'over' ? 'tag-over' : 'tag-soon') + '">' + due.label + '</span>' : '';
+    var cls = 'card' + (done ? ' is-done' : '') + (due && due.cls === 'over' ? ' is-overdue' : '') + (due && due.cls === 'soon' ? ' is-soon' : '');
     var members = r.members ? esc(r.members) : '<span class="muted">未填写</span>';
+    var reporter = r.reporter ? esc(r.reporter) : '<span class="muted">未填写</span>';
+    var levelText = r.level ? esc(r.level) : '<span class="muted">未分级</span>';
     return '' +
-      '<article class="card' + (done ? ' is-done' : '') + '" data-id="' + esc(r.id) + '" tabindex="0">' +
+      '<article class="' + cls + '" data-id="' + esc(r.id) + '" tabindex="0">' +
         '<div class="card-top">' +
-          '<span class="tag ' + (done ? 'tag-done' : 'tag-ongoing') + '">' + (done ? '已结束' : '调查中') + '</span>' +
+          '<div class="tags">' +
+            '<span class="tag ' + (done ? 'tag-done' : 'tag-ongoing') + '">' + (done ? '已结束' : '调查中') + '</span>' +
+            levelTag + urgentTag +
+          '</div>' +
           '<button class="edit-link" type="button" data-edit="' + esc(r.id) + '">编辑</button>' +
         '</div>' +
         '<h2 class="card-title">' + (r.title ? esc(r.title) : '<span class="muted">（未填写标题）</span>') + '</h2>' +
         '<div class="fields">' +
+          '<div class="field"><span class="k">事故提报人</span><span class="v">' + reporter + '</span></div>' +
+          '<div class="field"><span class="k">事故分级</span><span class="v">' + levelText + '</span></div>' +
           '<div class="field"><span class="k">事故提报时间</span><span class="v">' + fmtTime(r.reportTime) + '</span></div>' +
           '<div class="field"><span class="k">事故暂定调查时间</span><span class="v">' + fmtTime(r.plannedTime) + '</span></div>' +
           '<div class="field span2"><span class="k">事故调查小组成员</span><span class="v">' + members + '</span></div>' +
+          '<div class="field"><span class="k">事故调查截止日期</span><span class="v">' + deadlineHTML(r) + '</span></div>' +
           '<div class="field"><span class="k">事故调查结束时间</span><span class="v">' +
             (done ? fmtTime(r.endTime) : '<span class="muted">尚未结束</span>') + '</span></div>' +
-          '<div class="field"><span class="k">最近更新</span><span class="v">' + fmtDate(new Date(r.updatedAt || r.createdAt || Date.now())) + '</span></div>' +
         '</div>' +
       '</article>';
+  }
+
+  function urgentItems(alive){
+    var items = [];
+    for(var i = 0; i < alive.length; i++){
+      var r = alive[i];
+      if(r.endTime || !r.deadline) continue;
+      var d = daysLeft(r.deadline);
+      if(d !== null && d <= 3) items.push({r: r, d: d});
+    }
+    items.sort(function(a, b){ return a.d - b.d; });
+    return items;
+  }
+
+  function renderReminder(alive){
+    var items = urgentItems(alive);
+    if(!items.length){ reminderEl.hidden = true; reminderList.innerHTML = ''; return; }
+    var overCount = 0;
+    items.forEach(function(x){ if(x.d < 0) overCount++; });
+    var soonCount = items.length - overCount;
+    var parts = [];
+    if(overCount) parts.push(overCount + ' 条已超期');
+    if(soonCount) parts.push(soonCount + ' 条 3 天内到期');
+    reminderTitle.textContent = '⏰ 调查到期提醒：' + parts.join('，');
+    reminderList.innerHTML = items.map(function(x){
+      var r = x.r;
+      var cls = x.d < 0 ? 'over' : 'soon';
+      var state = x.d < 0 ? '已超期 ' + (-x.d) + ' 天' : (x.d === 0 ? '今天到期' : '剩 ' + x.d + ' 天');
+      var meta = '提报人：' + (r.reporter ? esc(r.reporter) : '未填') +
+        (r.level ? ' · ' + esc(r.level) : '') + ' · 截止 ' + esc(String(r.deadline).slice(0, 10));
+      return '<li class="rm-item ' + cls + '">' +
+        '<div class="rm-main"><span class="rm-title">' + esc(r.title || '（未填写标题）') + '</span><span class="rm-meta">' + meta + '</span></div>' +
+        '<span class="rm-state">' + state + '</span>' +
+        '<button class="rm-copy" type="button" data-copy-remind="' + esc(r.id) + '">复制提醒</button>' +
+      '</li>';
+    }).join('');
+    reminderEl.hidden = false;
   }
 
   function render(){
@@ -578,10 +805,12 @@
     $('statDone').textContent = done;
     $('statOngoing').textContent = total - done;
 
+    renderReminder(alive);
+
     var q = (searchEl.value || '').trim().toLowerCase();
     var list = alive.filter(function(r){
       if(!q) return true;
-      return ((r.title || '') + ' ' + (r.members || '')).toLowerCase().indexOf(q) !== -1;
+      return ((r.title || '') + ' ' + (r.members || '') + ' ' + (r.reporter || '') + ' ' + (r.level || '')).toLowerCase().indexOf(q) !== -1;
     }).sort(function(a, b){ return (b.createdAt || 0) - (a.createdAt || 0); });
 
     if(!list.length){
@@ -598,6 +827,19 @@
   }
 
   /* ===== 弹层：新增 / 编辑 ===== */
+  function updateDeadlineHint(){
+    var lvl = fLevel.value;
+    var n = workdaysFor(lvl);
+    var base = '时限规则：未遂事故、五级事故 10 个工作日；四级事故 20 个工作日；三级及以上事故 30 个工作日。';
+    if(!n){ deadlineHint.textContent = base + '截止日期请手动填写。'; return; }
+    var ref = addWorkdays(String(fReport.value || '').slice(0, 10), n);
+    deadlineHint.textContent = lvl + '：须在提报后 ' + n + ' 个工作日内完成调查。' +
+      (ref ? '按提报时间估算参考截止日 ' + ref + '（未扣法定节假日，仅供参考，请手动填写截止日期）。' : '请手动填写截止日期。');
+  }
+  fLevel.addEventListener('change', updateDeadlineHint);
+  fReport.addEventListener('change', updateDeadlineHint);
+  fReport.addEventListener('input', updateDeadlineHint);
+
   function openSheet(rec){
     editingId = rec ? rec.id : null;
     sheetTitle.textContent = rec ? '编辑事故记录' : '新增事故';
@@ -606,6 +848,10 @@
     fPlan.value = rec ? String(rec.plannedTime || '').slice(0, 16) : '';
     fMembers.value = rec ? (rec.members || '') : '';
     fEnd.value = rec ? String(rec.endTime || '').slice(0, 16) : '';
+    fLevel.value = rec ? (rec.level || '') : '';
+    fReporter.value = rec ? (rec.reporter || '') : '';
+    fDeadline.value = rec ? String(rec.deadline || '').slice(0, 10) : '';
+    updateDeadlineHint();
     delBtn.style.display = rec ? '' : 'none';
     overlay.classList.add('open');
     document.body.classList.add('modal-open');
@@ -652,6 +898,9 @@
     }
     var report = fReport.value || '';
     var end = fEnd.value || '';
+    if(fLevel.value && !fDeadline.value){
+      if(!window.confirm('还没有填写「事故调查截止日期」，保存后将无法进行到期提醒。仍然保存吗？')) return;
+    }
     if(report && end && end < report){
       if(!window.confirm('结束时间早于提报时间，仍要保存吗？')) return;
     }
@@ -659,9 +908,12 @@
     var old = editingId ? findRecord(editingId) : null;
     var rec = old ? Object.assign({}, old) : {id: genId(), createdAt: now};
     rec.title = title;
+    rec.level = fLevel.value || '';
+    rec.reporter = fReporter.value.trim();
     rec.reportTime = report;
     rec.plannedTime = fPlan.value || '';
     rec.members = fMembers.value.trim();
+    rec.deadline = fDeadline.value || '';
     rec.endTime = end;
     rec.deleted = false;
     closeSheet();
@@ -704,6 +956,20 @@
 
   searchEl.addEventListener('input', render);
 
+  /* 提醒面板：复制单条 / 全部催办话术 */
+  reminderList.addEventListener('click', function(e){
+    var btn = e.target && e.target.closest ? e.target.closest('[data-copy-remind]') : null;
+    if(!btn) return;
+    var rec = findRecord(btn.getAttribute('data-copy-remind'));
+    if(rec) copyText(remindText(rec));
+  });
+  copyAllBtn.addEventListener('click', function(){
+    var alive = records.filter(function(r){ return !r.deleted; });
+    var items = urgentItems(alive);
+    if(!items.length) return;
+    copyText(items.map(function(x){ return remindText(x.r); }).join('\n\n'));
+  });
+
   /* 同步胶囊：点击立即刷新 */
   syncPill.addEventListener('click', function(){ pull(); });
 
@@ -715,11 +981,13 @@
   $('exportBtn').addEventListener('click', function(){
     var alive = records.filter(function(r){ return !r.deleted; })
       .sort(function(a, b){ return (b.createdAt || 0) - (a.createdAt || 0); });
-    var lines = ['"事故标题","事故提报时间","事故暂定调查时间","事故调查小组成员","事故调查结束时间"'];
+    var lines = ['"事故标题","事故分级","事故提报人","事故提报时间","事故暂定调查时间","事故调查小组成员","事故调查截止日期","事故调查结束时间"'];
     alive.forEach(function(r){
       lines.push([
-        csvCell(r.title), csvCell(String(r.reportTime || '').replace('T', ' ')),
-        csvCell(String(r.plannedTime || '').replace('T', ' ')), csvCell(r.members),
+        csvCell(r.title), csvCell(r.level || ''), csvCell(r.reporter || ''),
+        csvCell(String(r.reportTime || '').replace('T', ' ')),
+        csvCell(String(r.plannedTime || '').replace('T', ' ')), csvCell(r.members || ''),
+        csvCell(String(r.deadline || '').slice(0, 10)),
         csvCell(String(r.endTime || '').replace('T', ' '))
       ].join(','));
     });

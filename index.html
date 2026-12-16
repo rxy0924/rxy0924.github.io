@@ -79,7 +79,7 @@
   /* ===== 主体 ===== */
   main{max-width:1080px;margin:0 auto;padding:16px 16px 40px;}
 
-  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px;}
   .stat{
     background:var(--card);border:1px solid var(--line);border-radius:14px;
     padding:12px 14px;box-shadow:var(--shadow);
@@ -124,6 +124,7 @@
   .tag::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;}
   .tag-ongoing{background:var(--ongoing-bg);color:var(--ongoing-ink);}
   .tag-done{background:var(--done-bg);color:var(--done-ink);}
+  .tag-void{background:#e2e8f0;color:#475569;}
   .edit-link{
     border:none;background:transparent;color:var(--accent);font-size:13px;font-weight:600;
     padding:6px 8px;border-radius:8px;cursor:pointer;
@@ -302,6 +303,7 @@
     <div class="stat"><b id="statTotal">0</b><span>全部事故</span></div>
     <div class="stat s-ongoing"><b id="statOngoing">0</b><span>调查中</span></div>
     <div class="stat s-done"><b id="statDone">0</b><span>已结束</span></div>
+    <div class="stat"><b id="statVoid">0</b><span>作废</span></div>
   </section>
 
   <!-- ===== 工具栏 ===== -->
@@ -715,7 +717,7 @@
 
   /* ===== 渲染 ===== */
   /* 已结束 = 填了调查结束时间，或历史导入记录在原表中已关闭（closed） */
-  function isDone(r){ return !!r.endTime || !!r.closed; }
+  function isDone(r){ return !!r.endTime || !!r.closed || !!r.void; }
 
   function deadlineHTML(r){
     if(!r.deadline) return '<span class="muted">未填写</span>';
@@ -734,6 +736,7 @@
 
   function cardHTML(r){
     var done = isDone(r);
+    var isVoid = !!r.void;
     var due = dueState(r);
     var levelTag = r.level ? '<span class="tag tag-level">' + esc(r.level) + '</span>' : '';
     var urgentTag = due && due.cls ? '<span class="tag ' + (due.cls === 'over' ? 'tag-over' : 'tag-soon') + '">' + due.label + '</span>' : '';
@@ -745,7 +748,7 @@
       '<article class="' + cls + '" data-id="' + esc(r.id) + '" tabindex="0">' +
         '<div class="card-top">' +
           '<div class="tags">' +
-            '<span class="tag ' + (done ? 'tag-done' : 'tag-ongoing') + '">' + (done ? '已结束' : '调查中') + '</span>' +
+            '<span class="tag ' + (isVoid ? 'tag-void' : (done ? 'tag-done' : 'tag-ongoing')) + '">' + (isVoid ? '作废' : (done ? '已结束' : '调查中')) + '</span>' +
             levelTag + urgentTag +
           '</div>' +
           '<button class="edit-link" type="button" data-edit="' + esc(r.id) + '">编辑</button>' +
@@ -760,7 +763,7 @@
           '<div class="field"><span class="k">事故调查截止日期</span><span class="v">' + deadlineHTML(r) + '</span></div>' +
           '<div class="field span2"><span class="k">事故调查小组成员</span><span class="v">' + members + '</span></div>' +
           '<div class="field"><span class="k">事故调查结束时间</span><span class="v">' +
-            (r.endTime ? fmtTime(r.endTime) : (r.closed ? '<span class="muted">已关闭</span>' : '<span class="muted">尚未结束</span>')) + '</span></div>' +
+            (r.endTime ? fmtTime(r.endTime) : (isVoid ? '<span class="muted">作废（不提醒）</span>' : (r.closed ? '<span class="muted">' + esc(r.srcStatus === '调查审批' ? '调查完成（审批中）' : '已关闭') + '</span>' : '<span class="muted">尚未结束</span>'))) + '</span></div>' +
         '</div>' +
       '</article>';
   }
@@ -804,11 +807,12 @@
 
   function render(){
     var alive = records.filter(function(r){ return !r.deleted; });
-    var total = alive.length, done = 0;
-    alive.forEach(function(r){ if(isDone(r)) done++; });
+    var total = alive.length, done = 0, voidCnt = 0;
+    alive.forEach(function(r){ if(r.void) voidCnt++; else if(isDone(r)) done++; });
     $('statTotal').textContent = total;
     $('statDone').textContent = done;
-    $('statOngoing').textContent = total - done;
+    $('statVoid').textContent = voidCnt;
+    $('statOngoing').textContent = total - done - voidCnt;
 
     renderReminder(alive);
 

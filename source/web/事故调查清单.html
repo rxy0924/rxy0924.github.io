@@ -818,7 +818,7 @@
     var teamHtml = r.team ? esc(r.team) : '<span class="muted">未填写</span>';
     var submitter = reportSubmitter(r.team);
     var submitterHtml = submitter ? esc(submitter) : (r.team ? '<span class="muted">未配置</span>' : '<span class="muted">待填写班组</span>');
-    var progressText = r.progress ? String(r.progress).trim() : kindLabel;
+    var progressText = r.progress ? String(r.progress).trim() : '未获取';
     return '' +
       '<article class="' + cls + '" data-id="' + esc(r.id) + '" tabindex="0">' +
         '<div class="progress-row"><span class="progress-k">当前进度</span><span class="progress-v">' + esc(progressText) + '</span></div>' +

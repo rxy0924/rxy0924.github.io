@@ -356,8 +356,20 @@ def rows_to_records(rows, forced_status=None):
 
 
 # ============ 事故进度（estatus.cfm） ============
+PROGRESS_STEPS = [
+    "草稿",
+    "第一审批人审批",
+    "第二审批人审批",
+    "分配调查组长",
+    "调查报告草稿",
+    "调查第一审批人审批",
+    "调查第二审批人审批",
+    "事故报告关闭",
+]
+
 PROGRESS_JS = r"""
 (() => {
+  const STEP_LABELS = ["草稿","第一审批人审批","第二审批人审批","分配调查组长","调查报告草稿","调查第一审批人审批","调查第二审批人审批","事故报告关闭"];
   const vis = el => {
     try {
       const r = el.getBoundingClientRect();
@@ -366,7 +378,55 @@ PROGRESS_JS = r"""
     } catch(e) { return false; }
   };
   const norm = t => (t || '').replace(/\s+/g, ' ').trim();
-  const all = document.querySelectorAll('[class*="active" i],[class*="current" i],[class*="selected" i],[class*="cur" i],[aria-current="step"],[aria-current="true"],.on');
+  const stripNo = t => t.replace(/^\s*[0-9０-９]+[.、:\s]*/, '').trim();
+  const parseRgb = c => {
+    const m = String(c || '').match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    const p = m[1].split(',').map(x => parseFloat(x));
+    return p.length >= 3 ? {r:p[0], g:p[1], b:p[2], a:p.length > 3 ? p[3] : 1} : null;
+  };
+  const isGreen = c => { const p = parseRgb(c); return !!(p && p.a > 0.1 && p.g > p.r + 12 && p.g > p.b + 12); };
+  const hasReachedClass = el => {
+    let n = el;
+    for (let i = 0; i < 4 && n; i++, n = n.parentElement) {
+      const s = ((n.className && String(n.className)) + ' ' + (n.id || '') + ' ' + (n.getAttribute('aria-current') || '')).toLowerCase();
+      if (/completed|complete|finished|done|passed|success|visited|active|current|selected|on\b/.test(s)) return true;
+    }
+    return false;
+  };
+  const bgOf = el => {
+    let n = el;
+    for (let i = 0; i < 5 && n; i++, n = n.parentElement) {
+      const st = getComputedStyle(n);
+      const c = st.backgroundColor || st.background || '';
+      const p = parseRgb(c);
+      if (p && p.a > 0.1) return c;
+      if (st.backgroundImage && st.backgroundImage !== 'none' && /gradient/.test(st.backgroundImage)) return st.backgroundImage;
+    }
+    return '';
+  };
+  const candidates = [];
+  const nodes = document.querySelectorAll('a,button,li,td,div,span');
+  for (const el of nodes) {
+    if (!vis(el)) continue;
+    const raw = norm(el.innerText || el.textContent);
+    if (!raw || raw.length > 30) continue;
+    const t = stripNo(raw);
+    const idx = STEP_LABELS.indexOf(t);
+    if (idx < 0) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 20 || rect.width > 320 || rect.height < 12 || rect.height > 95) continue;
+    let bg = bgOf(el);
+    const reached = isGreen(bg) || /gradient/.test(bg) && /rgb\(\s*(?:[0-9]{1,2}|1[0-4][0-9])\s*,\s*(?:1[5-9][0-9]|2[0-5][0-9])\s*,\s*(?:[0-9]{1,2}|1[0-4][0-9])/.test(bg) || hasReachedClass(el);
+    candidates.push({step: idx + 1, label: t, reached: !!reached, bg: String(bg).slice(0, 80), cls: String(el.className || '').slice(0, 80), x: Math.round(rect.left), y: Math.round(rect.top), w: Math.round(rect.width)});
+  }
+  const byStep = {};
+  for (const c of candidates) {
+    const prev = byStep[c.step];
+    if (!prev || (c.reached && !prev.reached) || (c.reached === prev.reached && c.w < prev.w)) byStep[c.step] = c;
+  }
+  const steps = Object.values(byStep).sort((a, b) => a.step - b.step);
+  const all = document.querySelectorAll('[class*="active" i],[class*="current" i],[class*="selected" i],[aria-current="step"],[aria-current="true"],.on');
   const current = [];
   for (const el of all) {
     if (!vis(el)) continue;
@@ -377,42 +437,55 @@ PROGRESS_JS = r"""
     if (current.length >= 8) break;
   }
   const bodyText = norm(document.body ? (document.body.innerText || document.body.textContent) : '');
-  return {url: location.href, title: document.title || '', current: current, bodyText: bodyText.slice(0, 12000)};
+  return {url: location.href, title: document.title || '', steps: steps, current: current, bodyText: bodyText.slice(0, 12000)};
 })()
 """
-PROGRESS_KEYS = r"(?:当前进度|当前状态|进度状态|所处进度|流程状态|当前环节|所处环节|进度)"
-PROGRESS_LABELS = ("草稿", "上报中", "调查中", "审批中", "已结束", "已关闭", "作废")
+
+
+def _canonical_progress(text):
+    """只接受 8 个流程环节名称；普通 4 状态（调查中等）不作为环节进度。"""
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not s:
+        return ""
+    # 同时包含多个环节名时取最靠后的那个
+    hits = [(s.rfind(lbl), len(lbl), lbl) for lbl in PROGRESS_STEPS if lbl and lbl in s]
+    if hits:
+        return max(hits, key=lambda x: (x[1], x[0]))[2]
+    return ""
 
 
 def parse_progress(data):
-    """从 estatus 页面提取“当前进度”文本，返回空串表示未识别到。"""
+    """从 estatus 页面提取流程条当前环节（草稿/第一审批人审批/.../事故报告关闭）。"""
     if not isinstance(data, dict):
         return ""
+    steps = data.get("steps") or []
+    if isinstance(steps, list) and steps:
+        reached = []
+        for st in steps:
+            if not isinstance(st, dict):
+                continue
+            lbl = _canonical_progress(st.get("label") or "")
+            if not lbl:
+                continue
+            try:
+                num = int(st.get("step") or 0)
+            except Exception:
+                num = 0
+            if st.get("reached"):
+                reached.append((num, lbl))
+        if reached:
+            return max(reached, key=lambda x: x[0])[1]
     body = str(data.get("bodyText") or "")
-    # 1) 优先识别页面中明确的“当前进度：xxx / 当前状态：xxx”
-    m = re.search(PROGRESS_KEYS + r"\s*[:：]\s*([^\n\r]{1,40})", body)
+    # 页面上若直接写明“当前进度：调查第二审批人审批”，也按 8 个环节归一化
+    m = re.search(r"(?:当前进度|当前状态|进度状态|所处进度|流程状态|当前环节|所处环节)\s*[:：]\s*([^\n\r]{1,40})", body)
     if m:
-        val = m.group(1).strip(" ：:·|，,。;；")
-        if val and not re.match(r"^(查看|编辑|点击|无|暂无)", val):
-            return val[:80]
-    for lbl in PROGRESS_LABELS:
-        if re.search(r"(?:当前进度|当前状态|所处进度|流程状态)[^。]{0,10}" + re.escape(lbl), body):
-            return lbl
-    # 2) 再读取带 active/current/selected 标记的当前步骤节点
-    current = []
+        val = _canonical_progress(m.group(1))
+        if val:
+            return val
     for t in (data.get("current") or []):
-        t = re.sub(r"\s+", " ", str(t or "")).strip()
-        if not t or len(t) > 50:
-            continue
-        if t in current:
-            continue
-        if re.fullmatch(r"[\d.\-/:：%]+", t):
-            continue
-        if t in ("首页", "待办", "消息", "设置", "菜单", "返回", "刷新"):
-            continue
-        current.append(t)
-    if current:
-        return " · ".join(current[-2:])[:80]
+        lbl = _canonical_progress(t)
+        if lbl:
+            return lbl
     return ""
 
 def fetch_progress_map(src_ids, headless=True):
@@ -469,7 +542,7 @@ def fetch_progress_map(src_ids, headless=True):
                     result[sid] = prog
                     log(f"[进度] {sid} → {prog}")
                 elif not login_lost:
-                    log(f"[进度] {sid} 暂未识别到进度文本")
+                    log(f"[进度] {sid} 暂未识别到流程环节")
             if not login_lost:
                 log(f"[进度] 已获取 {len(result)}/{len(src_ids)} 条事故进度")
         finally:
@@ -781,7 +854,7 @@ def selftest():
     print("add_workdays 2026-12-03 +10 =", add_workdays("2026-12-03", 10))
     print("to_dt:", to_dt("2026-12-03", "下午3:56"), "|", to_dt("2026-12-03", "5:00 下午 (UTC+8)"))
     print("to_dt serial:", to_dt("46351", "上午8:31"))
-    print("progress parse:", parse_progress({"current": ["调查中"], "bodyText": "当前进度：调查中"}))
+    print("progress parse:", parse_progress({"steps": [{"step": 1, "label": "草稿", "reached": True}, {"step": 7, "label": "调查第二审批人审批", "reached": True}, {"step": 8, "label": "事故报告关闭", "reached": False}]}), "| ignore status:", repr(parse_progress({"current": ["调查中"], "bodyText": "当前进度：调查中"})))
     print("title sample:", rows_to_records([{"A":"事件ID","B":"事故标题","C":"状态","D":"单元/主项","E":"公司范围事故ID"},{"A":"12345","B":"测试事故 公司范围事故ID: 999","C":"草稿","D":"DIBK","E":"999"}])[0]["title"])
     print("selftest ok")
 

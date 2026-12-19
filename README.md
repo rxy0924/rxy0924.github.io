@@ -3,13 +3,13 @@
 事故调查清单网页版（单文件 HTML）及自动抓取同步源码。
 
 - 线上网页：https://rxy0924.github.io/
-- `index.html`：GitHub Pages 发布的页面
+- `index.html`：GitHub Pages 发布的页面（自动加载网页源码）
 - `source/web/事故调查清单.html`：网页可读源码
 - `source/auto-fetch/fetch_incidents.py`：事故数据抓取、解析与云端合并脚本
 - `source/auto-fetch/nas/`：NAS Docker 部署文件（openconnect + Playwright，每30分钟抓取）
 - `source/auto-fetch/windows/`：Windows 本地运行脚本
 
-抓取规则：按草稿、上报中、调查中、审批中、已结束 5 类状态分别查询，在“单元/主项”列筛选 DIBK，标题末尾追加“公司范围事故ID”。
+抓取规则：按草稿、上报中、调查中、审批中、已结束 5 类状态分别查询，在“单元/主项”列筛选 DIBK，标题末尾追加“事件ID:####”，并抓取 estatus.cfm 的事故当前进度显示在详情卡片顶部。
 
 > 部署提示：`nas/` 的 Dockerfile 与 `windows/` 的批处理均按同目录调用 `fetch_incidents.py`。部署前先将 `source/auto-fetch/fetch_incidents.py` 复制到对应目录（NAS 可执行 `cp ../fetch_incidents.py .`）。
 

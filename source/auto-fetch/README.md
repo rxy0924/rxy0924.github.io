@@ -1,6 +1,6 @@
 # 事故调查清单 · 自动抓取说明
 
-脚本抓取 `excel_extracts_events.cfm`（功能化学品 / 站点 C=1853 / SD=6443），按状态分别查询：草稿、上报中、调查中、审批中、已结束，并保留全量查询补充作废记录。解析时仅保留“单元/主项”包含 DIBK 的记录，以“事件ID”为主键增量合并到云端清单；事故标题末尾追加“事件ID:####”。同时访问 `estatus.cfm`，从流程条识别当前环节（草稿 / 第一审批人审批 / 第二审批人审批 / 分配调查组长 / 调查报告草稿 / 调查第一审批人审批 / 调查第二审批人审批 / 事故报告关闭）。
+脚本抓取 `excel_extracts_events.cfm`（功能化学品 / 站点 C=1853 / SD=6443），按状态分别查询：草稿、上报中、调查中、审批中、已结束，并保留全量查询补充作废记录。解析时仅保留“单元/主项”包含 DIBK 的记录，以“事件ID”为主键增量合并到云端清单；事故标题末尾追加“事件ID:####”。同时访问 `estatus.cfm`，按每个事故实际显示的流程条动态识别当前环节，不写死环节数量（兼容 8 环节、非高潜未遂、作废等不同流程）。
 
 ## 文件说明
 
@@ -29,6 +29,7 @@
 python fetch_incidents.py --login                # 首次登录，保存会话
 python fetch_incidents.py --sync                 # 抓取并同步
 python fetch_incidents.py --sync --dry-run       # 只比对，不写云端
+python fetch_incidents.py --inspect-progress     # 遍历云端所有事故，枚举流程条状态（不改云端）
 python fetch_incidents.py --import-file xx.xlsx  # 本地导出表离线同步
 ```
 

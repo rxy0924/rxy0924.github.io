@@ -130,6 +130,13 @@
     cursor:pointer;transition:box-shadow .15s ease,border-color .15s ease;
   }
   .card:hover{border-color:#c7d6f5;}
+  .progress-row{
+    display:flex;align-items:center;gap:8px;
+    background:#f0f6ff;border:1px solid #cfe0fb;border-radius:11px;
+    padding:8px 11px;margin-bottom:10px;font-size:13px;line-height:1.4;
+  }
+  .progress-row .progress-k{flex:none;font-weight:600;color:#2563eb;}
+  .progress-row .progress-v{color:#1e3a8a;font-weight:600;word-break:break-word;}
   .card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
   .tag{
     display:inline-flex;align-items:center;gap:5px;
@@ -811,8 +818,10 @@
     var teamHtml = r.team ? esc(r.team) : '<span class="muted">未填写</span>';
     var submitter = reportSubmitter(r.team);
     var submitterHtml = submitter ? esc(submitter) : (r.team ? '<span class="muted">未配置</span>' : '<span class="muted">待填写班组</span>');
+    var progressText = r.progress ? String(r.progress).trim() : kindLabel;
     return '' +
       '<article class="' + cls + '" data-id="' + esc(r.id) + '" tabindex="0">' +
+        '<div class="progress-row"><span class="progress-k">当前进度</span><span class="progress-v">' + esc(progressText) + '</span></div>' +
         '<div class="card-top">' +
           '<div class="tags">' +
             '<span class="tag ' + kindCls + '">' + kindLabel + '</span>' +

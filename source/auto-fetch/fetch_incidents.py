@@ -38,6 +38,10 @@ STORE_KEY = "shigu-qingdan-5410f7f160b0d6eae33e"
 API_READ = f"https://textdb.online/{STORE_KEY}"
 API_UPDATE = "https://textdb.online/update"
 
+ESTATUS_URL = (
+    "https://whchem.gensuite.cn/WHChem/ehs/measure/estatus.cfm"
+    "?Org=1&Loc=%E5%8A%9F%E8%83%BD%E5%8C%96%E5%AD%A6%E5%93%81&ID={src_id}"
+)
 EXPORT_URL = (
     "https://whchem.gensuite.cn/WHChem/ehs/measure/excel_extracts_events.cfm"
     "?getdata=y&Org=1&Loc=%E5%8A%9F%E8%83%BD%E5%8C%96%E5%AD%A6%E5%93%81&Crit=Yes&Scope=Site"
@@ -319,10 +323,9 @@ def rows_to_records(rows, forced_status=None):
         status = forced_status or mapped_status
         overdue = str(row.get(col.get("是否过期"), "") or "").strip()
         raw_title = str(row.get(col.get("事故标题"), "") or "").strip() or "（原表未填写标题）"
-        corp_id = str(row.get(col.get("公司范围事故ID"), "") or "").strip()
-        title = raw_title
-        if corp_id and "公司范围事故ID" not in raw_title:
-            title = f"{raw_title} 公司范围事故ID: {corp_id}"
+        # 统一标题后缀为“事件ID:<事件ID>”（兼容已带旧后缀的标题）
+        clean_title = re.sub(r"\s*(?:公司范围事故ID|事件ID)\s*[:：]\s*\d+\s*$", "", raw_title).strip() or "（原表未填写标题）"
+        title = f"{clean_title} 事件ID:{src}"
         level_raw = str(row.get(col.get("事故等级"), "") or "").strip()
         level = LEVEL_MAP.get(level_raw) or LEVEL_MAP.get(level_raw.lower(), "")
         reporter = str(row.get(col.get("发起人"), "") or "").strip()
@@ -349,6 +352,133 @@ def rows_to_records(rows, forced_status=None):
             rec["closed"] = True
         records.append(rec)
     return records
+
+
+
+# ============ 事故进度（estatus.cfm） ============
+PROGRESS_JS = r"""
+(() => {
+  const vis = el => {
+    try {
+      const r = el.getBoundingClientRect();
+      const st = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+    } catch(e) { return false; }
+  };
+  const norm = t => (t || '').replace(/\s+/g, ' ').trim();
+  const all = document.querySelectorAll('[class*="active" i],[class*="current" i],[class*="selected" i],[class*="cur" i],[aria-current="step"],[aria-current="true"],.on');
+  const current = [];
+  for (const el of all) {
+    if (!vis(el)) continue;
+    const t = norm(el.innerText || el.textContent);
+    if (t && t.length >= 2 && t.length <= 60 && !/^(编辑|查看|提交|保存|取消|确定|返回)$/.test(t)) {
+      if (!current.includes(t)) current.push(t);
+    }
+    if (current.length >= 8) break;
+  }
+  const bodyText = norm(document.body ? (document.body.innerText || document.body.textContent) : '');
+  return {url: location.href, title: document.title || '', current: current, bodyText: bodyText.slice(0, 12000)};
+})()
+"""
+PROGRESS_KEYS = r"(?:当前进度|当前状态|进度状态|所处进度|流程状态|当前环节|所处环节|进度)"
+PROGRESS_LABELS = ("草稿", "上报中", "调查中", "审批中", "已结束", "已关闭", "作废")
+
+
+def parse_progress(data):
+    """从 estatus 页面提取“当前进度”文本，返回空串表示未识别到。"""
+    if not isinstance(data, dict):
+        return ""
+    body = str(data.get("bodyText") or "")
+    # 1) 优先识别页面中明确的“当前进度：xxx / 当前状态：xxx”
+    m = re.search(PROGRESS_KEYS + r"\s*[:：]\s*([^\n\r]{1,40})", body)
+    if m:
+        val = m.group(1).strip(" ：:·|，,。;；")
+        if val and not re.match(r"^(查看|编辑|点击|无|暂无)", val):
+            return val[:80]
+    for lbl in PROGRESS_LABELS:
+        if re.search(r"(?:当前进度|当前状态|所处进度|流程状态)[^。]{0,10}" + re.escape(lbl), body):
+            return lbl
+    # 2) 再读取带 active/current/selected 标记的当前步骤节点
+    current = []
+    for t in (data.get("current") or []):
+        t = re.sub(r"\s+", " ", str(t or "")).strip()
+        if not t or len(t) > 50:
+            continue
+        if t in current:
+            continue
+        if re.fullmatch(r"[\d.\-/:：%]+", t):
+            continue
+        if t in ("首页", "待办", "消息", "设置", "菜单", "返回", "刷新"):
+            continue
+        current.append(t)
+    if current:
+        return " · ".join(current[-2:])[:80]
+    return ""
+
+def fetch_progress_map(src_ids, headless=True):
+    """用已登录浏览器会话批量访问 estatus.cfm，返回 {事件ID: 进度文本}。"""
+    from playwright.sync_api import sync_playwright
+    result = {}
+    src_ids = [str(x).strip() for x in src_ids if str(x).strip()]
+    if not src_ids:
+        return result
+    with sync_playwright() as p:
+        kw = {"headless": headless, "accept_downloads": True}
+        if os.environ.get("WHCHEM_CHROME"):
+            kw["executable_path"] = os.environ["WHCHEM_CHROME"]
+        if os.environ.get("WHCHEM_PROXY"):
+            kw["proxy"] = {"server": os.environ["WHCHEM_PROXY"]}
+        ctx = p.chromium.launch_persistent_context(str(PROFILE_DIR), **kw)
+        try:
+            stf = PROFILE_DIR / "storage_state.json"
+            if stf.exists():
+                try:
+                    ctx.add_cookies(json.loads(stf.read_text(encoding="utf-8")).get("cookies", []))
+                except Exception as e:
+                    log(f"进度抓取加载登录会话失败：{e}")
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            login_lost = False
+            for sid in src_ids:
+                if login_lost:
+                    break
+                url = ESTATUS_URL.format(src_id=sid)
+                try:
+                    page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                except Exception as e:
+                    log(f"[进度] {sid} 打开失败：{str(e).splitlines()[0][:100]}")
+                    continue
+                data = None
+                prog = ""
+                for _ in range(4):
+                    try:
+                        data = page.evaluate(PROGRESS_JS)
+                    except Exception:
+                        data = None
+                    if data:
+                        u = str(data.get("url") or "")
+                        txt = str(data.get("bodyText") or "")
+                        if "iam.whchem.com" in u or "统一身份认证" in txt[:500] or "login" in u.lower():
+                            log("[进度] 登录已失效，请运行 --login 重新登录")
+                            login_lost = True
+                            break
+                        prog = parse_progress(data)
+                        if prog:
+                            break
+                    page.wait_for_timeout(700)
+                if prog:
+                    result[sid] = prog
+                    log(f"[进度] {sid} → {prog}")
+                elif not login_lost:
+                    log(f"[进度] {sid} 暂未识别到进度文本")
+            if not login_lost:
+                log(f"[进度] 已获取 {len(result)}/{len(src_ids)} 条事故进度")
+        finally:
+            try:
+                ctx.storage_state(path=str(PROFILE_DIR / "storage_state.json"))
+            except Exception:
+                pass
+            ctx.close()
+    return result
 
 
 # ============ 云端读写 ============
@@ -413,6 +543,12 @@ def merge_into(remote, incoming):
             if new.get(k) != v:
                 new[k] = v
                 changed = True
+        # 事故进度：仅在本次抓取到新进度时覆盖，抓取失败不清空旧值
+        if rec.get("progress"):
+            if new.get("progress") != rec.get("progress") or new.get("progressUpdatedAt") != rec.get("progressUpdatedAt"):
+                new["progress"] = rec.get("progress")
+                new["progressUpdatedAt"] = rec.get("progressUpdatedAt")
+                changed = True
         # 状态标记
         for flag in ("void", "closed"):
             want = bool(rec.get(flag))
@@ -453,7 +589,7 @@ def _read_rows_any(xlsx_path):
         raise
 
 
-def do_sync_files(files, dry=False, label=""):
+def do_sync_files(files, dry=False, label="", fetch_progress=True, headless=True):
     """files: [(path, forced_status, only_void), ...]，按事件ID去重合并"""
     by_id = {}
     for item in files:
@@ -467,6 +603,17 @@ def do_sync_files(files, dry=False, label=""):
                 continue
             by_id[rec["id"]] = rec
     incoming = list(by_id.values())
+    if fetch_progress and incoming and not dry:
+        try:
+            pmap = fetch_progress_map([r.get("srcId") for r in incoming], headless=headless)
+            now_prog = int(time.time() * 1000)
+            for rec in incoming:
+                p = pmap.get(str(rec.get("srcId") or ""))
+                if p:
+                    rec["progress"] = p
+                    rec["progressUpdatedAt"] = now_prog
+        except Exception as e:
+            log(f"[进度] 抓取事故进度失败（不影响主数据同步）：{str(e).splitlines()[0][:120]}")
     remote = cloud_get()
     merged, added, updated, same = merge_into(remote, incoming)
     log(f"[{label}] 抓取 {len(incoming)} 条（作废 {sum(1 for r in incoming if r.get('void'))} 条）｜新增 {added}｜更新 {updated}｜无变化 {same}")
@@ -634,6 +781,8 @@ def selftest():
     print("add_workdays 2026-12-03 +10 =", add_workdays("2026-12-03", 10))
     print("to_dt:", to_dt("2026-12-03", "下午3:56"), "|", to_dt("2026-12-03", "5:00 下午 (UTC+8)"))
     print("to_dt serial:", to_dt("46351", "上午8:31"))
+    print("progress parse:", parse_progress({"current": ["调查中"], "bodyText": "当前进度：调查中"}))
+    print("title sample:", rows_to_records([{"A":"事件ID","B":"事故标题","C":"状态","D":"单元/主项","E":"公司范围事故ID"},{"A":"12345","B":"测试事故 公司范围事故ID: 999","C":"草稿","D":"DIBK","E":"999"}])[0]["title"])
     print("selftest ok")
 
 
@@ -644,6 +793,7 @@ def main():
     ap.add_argument("--import-file", help="使用本地 xlsx 导出表同步，不访问内网")
     ap.add_argument("--dry-run", action="store_true", help="只比对不写入云端")
     ap.add_argument("--headful", action="store_true", help="sync 时显示浏览器窗口（排查登录问题）")
+    ap.add_argument("--no-progress", action="store_true", help="跳过 estatus.cfm 事故进度抓取")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
@@ -664,7 +814,7 @@ def main():
         sys.exit(1)
     if files is None:
         sys.exit(1)
-    do_sync_files(files, dry=args.dry_run, label="在线抓取")
+    do_sync_files(files, dry=args.dry_run, label="在线抓取", fetch_progress=not args.no_progress, headless=not args.headful)
 
 
 if __name__ == "__main__":

@@ -356,20 +356,10 @@ def rows_to_records(rows, forced_status=None):
 
 
 # ============ 事故进度（estatus.cfm） ============
-PROGRESS_STEPS = [
-    "草稿",
-    "第一审批人审批",
-    "第二审批人审批",
-    "分配调查组长",
-    "调查报告草稿",
-    "调查第一审批人审批",
-    "调查第二审批人审批",
-    "事故报告关闭",
-]
-
+# 流程条环节不是固定 8 个：非高潜未遂、作废等事故的流程可能更少。
+# 脚本按页面实际显示的流程条动态识别步骤，因此不再写死环节列表。
 PROGRESS_JS = r"""
 (() => {
-  const STEP_LABELS = ["草稿","第一审批人审批","第二审批人审批","分配调查组长","调查报告草稿","调查第一审批人审批","调查第二审批人审批","事故报告关闭"];
   const vis = el => {
     try {
       const r = el.getBoundingClientRect();
@@ -378,54 +368,115 @@ PROGRESS_JS = r"""
     } catch(e) { return false; }
   };
   const norm = t => (t || '').replace(/\s+/g, ' ').trim();
-  const stripNo = t => t.replace(/^\s*[0-9０-９]+[.、:\s]*/, '').trim();
+  const stripNo = t => t.replace(/^\s*[0-9０-９]+[.、:：\s]*/, '').trim();
   const parseRgb = c => {
     const m = String(c || '').match(/rgba?\(([^)]+)\)/);
     if (!m) return null;
     const p = m[1].split(',').map(x => parseFloat(x));
     return p.length >= 3 ? {r:p[0], g:p[1], b:p[2], a:p.length > 3 ? p[3] : 1} : null;
   };
-  const isGreen = c => { const p = parseRgb(c); return !!(p && p.a > 0.1 && p.g > p.r + 12 && p.g > p.b + 12); };
+  const isGreen = c => { const p = parseRgb(c); return !!(p && p.a > 0.1 && p.g > p.r + 10 && p.g > p.b + 10); };
+  const isColoredBox = c => {
+    const p = parseRgb(c);
+    if (!p || p.a < 0.2) return false;
+    if (p.r > 240 && p.g > 240 && p.b > 240) return false;
+    return true;
+  };
   const hasReachedClass = el => {
     let n = el;
-    for (let i = 0; i < 4 && n; i++, n = n.parentElement) {
+    for (let i = 0; i < 5 && n; i++, n = n.parentElement) {
       const s = ((n.className && String(n.className)) + ' ' + (n.id || '') + ' ' + (n.getAttribute('aria-current') || '')).toLowerCase();
-      if (/completed|complete|finished|done|passed|success|visited|active|current|selected|on\b/.test(s)) return true;
+      if (/completed|complete|finished|done|passed|success|visited|active|current|selected|step-current/.test(s)) return true;
     }
     return false;
   };
   const bgOf = el => {
     let n = el;
-    for (let i = 0; i < 5 && n; i++, n = n.parentElement) {
+    for (let i = 0; i < 6 && n; i++, n = n.parentElement) {
       const st = getComputedStyle(n);
-      const c = st.backgroundColor || st.background || '';
+      const c = st.backgroundColor || '';
       const p = parseRgb(c);
       if (p && p.a > 0.1) return c;
-      if (st.backgroundImage && st.backgroundImage !== 'none' && /gradient/.test(st.backgroundImage)) return st.backgroundImage;
+      const bi = st.backgroundImage || '';
+      if (bi && bi !== 'none' && /gradient/.test(bi)) return bi;
     }
     return '';
   };
-  const candidates = [];
-  const nodes = document.querySelectorAll('a,button,li,td,div,span');
-  for (const el of nodes) {
+  const stepish = t => {
+    if (!t || t.length > 26) return false;
+    if (/^(编辑|查看|导出|下载|返回|首页|菜单|保存|提交|取消|确定|刷新|报告模板|智能代理)$/.test(t)) return false;
+    if (/^[0-9０-９]+/.test(t)) return true;
+    return /(草稿|审批|调查|组长|报告|关闭|作废|结案|归档|批准|处理|整改|验证|结束|上报|评审|签发|确认|复核|分析|跟踪|追踪)/.test(t);
+  };
+
+  // 先尝试从“万华事故批准 / 流程 / 事故批准”所在区域收集，避免抓到页面其他色块
+  let candidates = [];
+  const allEls = Array.from(document.querySelectorAll('a,button,li,td,span,div'));
+  const containers = [];
+  for (const el of allEls) {
     if (!vis(el)) continue;
-    const raw = norm(el.innerText || el.textContent);
-    if (!raw || raw.length > 30) continue;
-    const t = stripNo(raw);
-    const idx = STEP_LABELS.indexOf(t);
-    if (idx < 0) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width < 20 || rect.width > 320 || rect.height < 12 || rect.height > 95) continue;
-    let bg = bgOf(el);
-    const reached = isGreen(bg) || /gradient/.test(bg) && /rgb\(\s*(?:[0-9]{1,2}|1[0-4][0-9])\s*,\s*(?:1[5-9][0-9]|2[0-5][0-9])\s*,\s*(?:[0-9]{1,2}|1[0-4][0-9])/.test(bg) || hasReachedClass(el);
-    candidates.push({step: idx + 1, label: t, reached: !!reached, bg: String(bg).slice(0, 80), cls: String(el.className || '').slice(0, 80), x: Math.round(rect.left), y: Math.round(rect.top), w: Math.round(rect.width)});
+    const t = norm(el.innerText || el.textContent);
+    if (t && t.length <= 30 && /(万华事故批准|事故批准|事故流程|流程进度)/.test(t)) {
+      const r = el.getBoundingClientRect();
+      if (r.height >= 8 && r.height <= 60) {
+        let p = el.parentElement;
+        for (let i = 0; i < 3 && p; i++, p = p.parentElement) {
+          const pr = p.getBoundingClientRect();
+          if (pr.height <= 220 && pr.width <= window.innerWidth + 5) containers.push(p);
+        }
+      }
+    }
   }
-  const byStep = {};
+  const scanRoots = containers.length ? containers : [document.body];
+  const seenEl = new Set();
+  for (const root of scanRoots) {
+    if (!root) continue;
+    const els = Array.from(root.querySelectorAll('a,button,li,td,span,div'));
+    for (const el of els) {
+      if (seenEl.has(el) || !vis(el)) continue;
+      seenEl.add(el);
+      const raw = norm(el.innerText || el.textContent);
+      if (!raw || raw.length < 2 || raw.length > 30) continue;
+      if (!stepish(raw)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.top > 560) continue;
+      if (rect.height < 14 || rect.height > 72 || rect.width < 24 || rect.width > 340) continue;
+      const bg = bgOf(el);
+      if (!isColoredBox(bg) && !hasReachedClass(el)) continue;
+      const t = stripNo(raw) || raw;
+      const nm = raw.match(/^\s*([0-9０-９]+)/);
+      const num = nm ? parseInt(nm[1].replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)), 10) : 0;
+      const reached = isGreen(bg) || hasReachedClass(el);
+      candidates.push({step: num, label: t, text: raw, reached: !!reached, bg: String(bg).slice(0, 100), cls: String(el.className || '').slice(0, 100), x: Math.round(rect.left), y: Math.round(rect.top), w: Math.round(rect.width), h: Math.round(rect.height)});
+    }
+  }
+  // 去重：同一环节常有外层 div 与内层 span 同时命中，保留面积更小、颜色更明确的节点
+  const dedup = [];
+  candidates.sort((a, b) => (a.step || 999) - (b.step || 999) || a.y - b.y || a.x - b.x || (a.w * a.h) - (b.w * b.h));
   for (const c of candidates) {
-    const prev = byStep[c.step];
-    if (!prev || (c.reached && !prev.reached) || (c.reached === prev.reached && c.w < prev.w)) byStep[c.step] = c;
+    let merged = false;
+    for (const d of dedup) {
+      const near = Math.abs(c.x - d.x) < 25 && Math.abs(c.y - d.y) < 18;
+      if (near && (c.step === d.step || c.label === d.label || c.label.includes(d.label) || d.label.includes(c.label))) {
+        if ((c.reached && !d.reached) || (c.reached === d.reached && c.w * c.h < d.w * d.h)) Object.assign(d, c);
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) dedup.push(c);
   }
-  const steps = Object.values(byStep).sort((a, b) => a.step - b.step);
+  dedup.sort((a, b) => {
+    if (a.step && b.step) return a.step - b.step;
+    if (Math.abs(a.y - b.y) < 18) return a.x - b.x;
+    return a.y - b.y;
+  });
+  // 只保留同一组流程条（首行起 130px 内的换行步骤）
+  let steps = dedup;
+  if (steps.length) {
+    const minY = Math.min.apply(null, steps.map(s => s.y));
+    steps = steps.filter(s => s.y <= minY + 130);
+    steps = steps.map((s, i) => ({step: s.step || (i + 1), label: s.label, reached: !!s.reached, bg: s.bg}));
+  }
   const all = document.querySelectorAll('[class*="active" i],[class*="current" i],[class*="selected" i],[aria-current="step"],[aria-current="true"],.on');
   const current = [];
   for (const el of all) {
@@ -442,20 +493,8 @@ PROGRESS_JS = r"""
 """
 
 
-def _canonical_progress(text):
-    """只接受 8 个流程环节名称；普通 4 状态（调查中等）不作为环节进度。"""
-    s = re.sub(r"\s+", " ", str(text or "")).strip()
-    if not s:
-        return ""
-    # 同时包含多个环节名时取最靠后的那个
-    hits = [(s.rfind(lbl), len(lbl), lbl) for lbl in PROGRESS_STEPS if lbl and lbl in s]
-    if hits:
-        return max(hits, key=lambda x: (x[1], x[0]))[2]
-    return ""
-
-
 def parse_progress(data):
-    """从 estatus 页面提取流程条当前环节（草稿/第一审批人审批/.../事故报告关闭）。"""
+    """从 estatus 页面流程条提取当前环节；兼容 8 环节、非高潜未遂、作废等不同流程。"""
     if not isinstance(data, dict):
         return ""
     steps = data.get("steps") or []
@@ -464,7 +503,7 @@ def parse_progress(data):
         for st in steps:
             if not isinstance(st, dict):
                 continue
-            lbl = _canonical_progress(st.get("label") or "")
+            lbl = re.sub(r"\s+", " ", str(st.get("label") or "")).strip()
             if not lbl:
                 continue
             try:
@@ -475,17 +514,17 @@ def parse_progress(data):
                 reached.append((num, lbl))
         if reached:
             return max(reached, key=lambda x: x[0])[1]
+    # 兜底：页面直接写明当前环节文字
     body = str(data.get("bodyText") or "")
-    # 页面上若直接写明“当前进度：调查第二审批人审批”，也按 8 个环节归一化
-    m = re.search(r"(?:当前进度|当前状态|进度状态|所处进度|流程状态|当前环节|所处环节)\s*[:：]\s*([^\n\r]{1,40})", body)
+    m = re.search(r"(?:当前进度|当前状态|流程状态|当前环节|所处环节)\\s*[:：]\\s*([^\\n\\r]{1,30})", body)
     if m:
-        val = _canonical_progress(m.group(1))
-        if val:
-            return val
+        val = re.sub(r"\\s+", " ", m.group(1)).strip(" ：:·|，,。;；")
+        if val and not re.match(r"^(查看|编辑|点击|无|暂无)$", val):
+            return val[:60]
     for t in (data.get("current") or []):
-        lbl = _canonical_progress(t)
-        if lbl:
-            return lbl
+        val = re.sub(r"\\s+", " ", str(t or "")).strip()
+        if val and len(val) <= 40 and re.search(r"(草稿|审批|调查|组长|报告|关闭|作废|结案|归档|批准)", val):
+            return val
     return ""
 
 def fetch_progress_map(src_ids, headless=True):
@@ -540,7 +579,8 @@ def fetch_progress_map(src_ids, headless=True):
                     page.wait_for_timeout(700)
                 if prog:
                     result[sid] = prog
-                    log(f"[进度] {sid} → {prog}")
+                    steps_txt = " → ".join(f"{s.get('label')}{'✓' if s.get('reached') else '·'}" for s in (data.get("steps") or []) if isinstance(s, dict))
+                    log(f"[进度] {sid} → {prog}" + (f"（流程条：{steps_txt}）" if steps_txt else ""))
                 elif not login_lost:
                     log(f"[进度] {sid} 暂未识别到流程环节")
             if not login_lost:
@@ -552,6 +592,26 @@ def fetch_progress_map(src_ids, headless=True):
                 pass
             ctx.close()
     return result
+
+
+def log_progress_summary(progress_map):
+    from collections import Counter
+    vals = [str(v).strip() for v in (progress_map or {}).values() if str(v).strip()]
+    if not vals:
+        log("[进度] 环节汇总：本次未识别到任何流程环节")
+        return []
+    c = Counter(vals)
+    parts = [f"{k}（{v} 条）" for k, v in c.most_common()]
+    log("[进度] 全部事故环节汇总（共 %d 条）：%s" % (len(vals), "；".join(parts)))
+    out = EXPORTS_DIR / "progress_summary.json"
+    try:
+        EXPORTS_DIR.mkdir(exist_ok=True)
+        payload = {"updatedAt": dt.datetime.now().isoformat(timespec="seconds"), "count": len(vals), "counts": dict(c), "records": progress_map}
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        log(f"[进度] 汇总文件已写入：{out.name}")
+    except Exception as e:
+        log(f"[进度] 写汇总文件失败：{e}")
+    return parts
 
 
 # ============ 云端读写 ============
@@ -685,6 +745,7 @@ def do_sync_files(files, dry=False, label="", fetch_progress=True, headless=True
                 if p:
                     rec["progress"] = p
                     rec["progressUpdatedAt"] = now_prog
+            log_progress_summary(pmap)
         except Exception as e:
             log(f"[进度] 抓取事故进度失败（不影响主数据同步）：{str(e).splitlines()[0][:120]}")
     remote = cloud_get()
@@ -848,13 +909,37 @@ def fetch_all_with_browser(headless=True, day=None):
             ctx.close()
 
 
+
+def inspect_progress(headless=True):
+    """只遍历云端事故，访问 estatus.cfm 枚举所有流程环节，不改写云端数据。"""
+    remote = cloud_get()
+    ids = []
+    for r in remote:
+        if not isinstance(r, dict) or r.get("deleted"):
+            continue
+        sid = str(r.get("srcId") or "")
+        if not sid and str(r.get("id") or "").startswith("src"):
+            sid = str(r.get("id"))[3:]
+        if sid and sid not in ids:
+            ids.append(sid)
+    log(f"[枚举] 云端共 {len(ids)} 条事故，开始逐一抓取流程条…")
+    pmap = fetch_progress_map(ids, headless=headless)
+    log_progress_summary(pmap)
+    missing = [sid for sid in ids if sid not in pmap]
+    if missing:
+        log("[枚举] 未识别到环节的事故ID：" + ", ".join(missing))
+    return pmap
+
+
 def selftest():
     """用脚本内置的最小 xlsx 结构做自检（不依赖外部文件）"""
     print("workdays:", workdays_for("未遂事故"), workdays_for("四级事故"), workdays_for("一级事故"))
     print("add_workdays 2026-12-03 +10 =", add_workdays("2026-12-03", 10))
     print("to_dt:", to_dt("2026-12-03", "下午3:56"), "|", to_dt("2026-12-03", "5:00 下午 (UTC+8)"))
     print("to_dt serial:", to_dt("46351", "上午8:31"))
-    print("progress parse:", parse_progress({"steps": [{"step": 1, "label": "草稿", "reached": True}, {"step": 7, "label": "调查第二审批人审批", "reached": True}, {"step": 8, "label": "事故报告关闭", "reached": False}]}), "| ignore status:", repr(parse_progress({"current": ["调查中"], "bodyText": "当前进度：调查中"})))
+    print("progress 8-steps:", parse_progress({"steps": [{"step": 1, "label": "草稿", "reached": True}, {"step": 7, "label": "调查第二审批人审批", "reached": True}, {"step": 8, "label": "事故报告关闭", "reached": False}]}))
+    print("progress 4-steps:", parse_progress({"steps": [{"step": 1, "label": "草稿", "reached": True}, {"step": 2, "label": "分配调查组长", "reached": True}, {"step": 3, "label": "调查报告草稿", "reached": False}, {"step": 4, "label": "事故报告关闭", "reached": False}]}))
+    print("progress 2-steps:", parse_progress({"steps": [{"step": 1, "label": "草稿", "reached": True}, {"step": 2, "label": "事故报告关闭", "reached": True}]}))
     print("title sample:", rows_to_records([{"A":"事件ID","B":"事故标题","C":"状态","D":"单元/主项","E":"公司范围事故ID"},{"A":"12345","B":"测试事故 公司范围事故ID: 999","C":"草稿","D":"DIBK","E":"999"}])[0]["title"])
     print("selftest ok")
 
@@ -867,6 +952,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="只比对不写入云端")
     ap.add_argument("--headful", action="store_true", help="sync 时显示浏览器窗口（排查登录问题）")
     ap.add_argument("--no-progress", action="store_true", help="跳过 estatus.cfm 事故进度抓取")
+    ap.add_argument("--inspect-progress", action="store_true", help="遍历云端所有事故，枚举流程条上的所有状态（不改云端）")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
@@ -876,6 +962,9 @@ def main():
         login(); return
     if args.import_file:
         do_sync(args.import_file, dry=args.dry_run, label="本地文件"); return
+
+    if args.inspect_progress:
+        inspect_progress(headless=not args.headful); return
 
     try:
         files = fetch_all_with_browser(headless=not args.headful)
